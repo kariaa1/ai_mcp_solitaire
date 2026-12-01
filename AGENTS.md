@@ -1,8 +1,8 @@
 # AGENTS.md — Spider Solitaire
 
 One-suit Spider Solitaire (pygame) with SVG card art, a resizable
-window, and an MCP API. Game logic (model, hit-testing, animations,
-move rules) is deliberately unchanged from the original 468-line file.
+window, and an MCP API. Game logic, model, hit-testing, animations,
+move rules.
 
 ## Run
 
