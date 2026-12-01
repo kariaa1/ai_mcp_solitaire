@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Spider Solitaire (one suit)</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #1c543a; }
+  canvas { display: block; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+"use strict";
+/* Spider Solitaire (one suit) - single-file browser port of spider_solitaire.py
+   Drag a descending run onto a card one rank higher or an empty column.
+   Double click: auto-move.  Right click: cancel drag.
+   Stock / D: deal.  U / button: move back (undo).  N / button: new game.
+   Score 500, -1 per move, +100 per completed K..A set.  Timer runs from the
+   start of the game and stops on the win; undo does not affect it.
+   Card art: SVG-cards 4.0.0 by htdebeer, LGPL-2.1 - see cards/LICENSE.
+   The SVG files live in the cards/ subdirectory next to this file. */
+
+const canvas = document.getElementById("c");
+const ctx = canvas.getContext("2d");
+
+// ------------------------------------------------------------ layout
+let WIDTH = 1800, HEIGHT = 1000;
+const MIN_W = 720, MIN_H = 420, BASE_W = 1800, BASE_H = 1000;
+let SCALE, MARGIN, COL_TOP, CARD_W, CARD_H, COL_STEP, COL_X;
+let DOWN_STEP, UP_STEP, COL_BOTTOM, STOCK_RECT;
+let SET_X0, SET_Y, SET_W, SET_H, SET_GAP, SLOT_H, NEW_BTN, UNDO_BTN;
+
+function computeLayout() {
+  SCALE = Math.min(WIDTH / BASE_W, HEIGHT / BASE_H);
+  MARGIN = Math.max(8, Math.round(24 * SCALE));
+  COL_TOP = Math.max(60, Math.round(80 * SCALE));
+  CARD_W = Math.max(60, Math.round(168 * SCALE));
+  CARD_H = Math.max(83, Math.round(232 * SCALE));
+  COL_STEP = Math.max(CARD_W + 2, Math.round(176 * SCALE));
+  const fit = Math.floor((WIDTH - 2 * MARGIN - CARD_W) / 9);
+  COL_STEP = Math.max(CARD_W + 2, Math.min(COL_STEP, fit));
+  COL_X = Array.from({length: 10}, (_, i) => MARGIN + i * COL_STEP);
+  DOWN_STEP = Math.max(8, Math.round(24 * SCALE));
+  UP_STEP = Math.max(16, Math.round(48 * SCALE));
+  COL_BOTTOM = HEIGHT - Math.max(150, Math.round(252 * SCALE));
+  STOCK_RECT = {x: WIDTH - MARGIN - CARD_W, y: HEIGHT - 12 - CARD_H,
+                w: CARD_W, h: CARD_H};
+  SET_W = Math.max(44, Math.round(104 * SCALE));
+  SET_H = Math.max(60, Math.round(144 * SCALE));
+  SET_GAP = Math.max(SET_W + 3, Math.round(107 * SCALE));
+  SET_X0 = MARGIN;
+  SET_Y = HEIGHT - Math.max(8, Math.round(12 * SCALE)) - SET_H;
+  SLOT_H = Math.max(60, Math.round(160 * SCALE));
+  NEW_BTN = {x: WIDTH - 150, y: 14, w: 130, h: 30};
+  UNDO_BTN = {x: WIDTH - 290, y: 14, w: 130, h: 30};
+}
+
+function px(n) { return Math.max(1, Math.round(n * SCALE)); }
+function collide(r, x, y) {
+  return r.x <= x && x < r.x + r.w && r.y <= y && y < r.y + r.h;
+}
+
+// ------------------------------------------------------------ card art
+const CARD_SVG = {};
+for (let r = 1; r <= 10; r++) CARD_SVG[r] = `cards/spade_${r}.svg`;
+CARD_SVG[11] = "cards/spade_jack.svg";
+CARD_SVG[12] = "cards/spade_queen.svg";
+CARD_SVG[13] = "cards/spade_king.svg";
+
+let faceImgs = {}, backImg = null, kingImg = null, cardsReady = false;
+
+function loadCardImages() {
+  const load = src => new Promise(res => {
+    const img = new Image();
+    img.onload = img.onerror = () => res(img);
+    img.src = src;
+  });
+  const jobs = Object.keys(CARD_SVG).map(r =>
+    load(CARD_SVG[r]).then(img => { faceImgs[r] = img; }));
+  jobs.push(load("cards/back.svg").then(img => { backImg = img; }));
+  return Promise.all(jobs).then(() => {
+    kingImg = faceImgs[13];
+    cardsReady = true;
+  });
+}
+
+function blit(img, x, y, w, h) {
+  if (img && img.complete && img.naturalWidth) ctx.drawImage(img, x, y, w, h);
+}
+
+function roundRect(c, x, y, w, h, r) {
+  c.beginPath();
+  c.moveTo(x + r, y);
+  c.arcTo(x + w, y, x + w, y + h, r);
+  c.arcTo(x + w, y + h, x, y + h, r);
+  c.arcTo(x, y + h, x, y, r);
+  c.arcTo(x, y, x + w, y, r);
+  c.closePath();
+}
+
+
+// ------------------------------------------------------------ model
+let anims = [];
+
+class Game {
+  constructor() {
+    this.table = [];
+    this.stock = [];
+    this.completed = 0;
+    this.score = 500;
+    this.moves = 0;
+    this.message = "";
+    this.msgUntil = 0;
+    this.startMs = performance.now();
+    this.endMs = null;
+    this.undoStack = [];
+  }
+
+  newGame() {
+    const deck = [];
+    for (let r = 1; r <= 13; r++) for (let k = 0; k < 8; k++) deck.push(r);
+    for (let i = deck.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [deck[i], deck[j]] = [deck[j], deck[i]];
+    }
+    this.table = Array.from({length: 10}, () => []);
+    let idx = 0;
+    for (let c = 0; c < 10; c++) {
+      for (let k = 0; k < (c < 4 ? 6 : 5); k++)
+        this.table[c].push({rank: deck[idx++], faceUp: false});
+      this.table[c].at(-1).faceUp = true;
+    }
+    this.stock = deck.slice(idx);
+    this.completed = 0;
+    this.score = 500;
+    this.moves = 0;
+    this.message = "";
+    this.startMs = performance.now();
+    this.endMs = null;
+    this.undoStack = [];
+    anims = [];
+  }
+
+  pushUndo() {
+    this.undoStack.push({
+      table: this.table.map(col => col.map(c => ({...c}))),
+      stock: this.stock.slice(),
+      completed: this.completed,
+      score: this.score,
+      moves: this.moves,
+    });
+  }
+
+  undo() {
+    if (!this.undoStack.length) {
+      this.setMsg("Nothing to move back.");
+      return false;
+    }
+    const s = this.undoStack.pop();
+    this.table = s.table;
+    this.stock = s.stock;
+    this.completed = s.completed;
+    this.score = s.score;
+    this.moves = s.moves;
+    if (this.completed < 8) this.endMs = null;
+    anims = [];
+    return true;
+  }
+
+  canPick(col, idx) {
+    const cards = this.table[col];
+    if (idx >= cards.length || !cards[idx].faceUp) return false;
+    for (let i = idx; i < cards.length - 1; i++)
+      if (cards[i].rank !== cards[i + 1].rank + 1) return false;
+    return true;
+  }
+
+  canDrop(dst, topRank) {
+    const col = this.table[dst];
+    return !col.length || col.at(-1).rank === topRank + 1;
+  }
+
+  move(src, idx, dst) {
+    const cards = this.table[src];
+    if (!this.canPick(src, idx) || !this.canDrop(dst, cards[idx].rank))
+      return false;
+    this.pushUndo();
+    const moving = cards.splice(idx);
+    this.table[dst].push(...moving);
+    if (cards.length && !cards.at(-1).faceUp) cards.at(-1).faceUp = true;
+    this.moves++;
+    this.score--;
+    this.checkSets();
+    return true;
+  }
+
+  checkSets() {
+    for (let c = 0; c < 10; c++) {
+      while (this.table[c].length >= 13) {
+        const tail = this.table[c].slice(-13);
+        if (!tail.every((card, i) => card.rank === 13 - i)) break;
+        const ys = cardYs(this.table[c]);
+        const slotX = SET_X0 + this.completed * SET_GAP;
+        tail.forEach((card, i) =>
+          addAnim(card, COL_X[c], ys.at(-13 + i), slotX, SET_Y,
+                  {delay: (12 - i) * 40, dur: 500, shrink: true}));
+        this.table[c].splice(-13);
+        if (this.table[c].length && !this.table[c].at(-1).faceUp)
+          this.table[c].at(-1).faceUp = true;
+        this.completed++;
+        this.score += 100;
+      }
+    }
+    if (this.completed === 8) {
+      this.endMs = performance.now();
+      this.setMsg("You win! Press N for a new game.", 1e9);
+    }
+  }
+
+  dealStock() {
+    if (!this.stock.length) {
+      this.setMsg("No deals left.");
+      return;
+    }
+    if (this.table.some(col => !col.length)) {
+      this.setMsg("Cannot deal while a column is empty.");
+      return;
+    }
+    this.pushUndo();
+    for (let c = 0; c < 10; c++) {
+      const card = {rank: this.stock.pop(), faceUp: true};
+      this.table[c].push(card);
+      addAnim(card, STOCK_RECT.x, STOCK_RECT.y, COL_X[c],
+              cardYs(this.table[c]).at(-1), {delay: c * 70, dur: 450});
+    }
+    this.checkSets();
+  }
+
+  autoDest(src, rank) {
+    const valid = [];
+    const nonEmpty = [];
+    for (let c = 0; c < 10; c++)
+      if (c !== src && this.canDrop(c, rank)) {
+        valid.push(c);
+        if (this.table[c].length) nonEmpty.push(c);
+      }
+    if (!nonEmpty.length && !valid.length) return null;
+    return (nonEmpty.length ? nonEmpty : valid)[0];
+  }
+
+  setMsg(text, ms = 1600) {
+    this.message = text;
+    this.msgUntil = performance.now() + ms;
+  }
+
+  elapsedMs() { return (this.endMs ?? performance.now()) - this.startMs; }
+}
+
+// ------------------------------------------------------------ geometry
+function cardYs(cards) {
+  const ys = [];
+  let y = COL_TOP;
+  for (const card of cards) {
+    ys.push(y);
+    y += card.faceUp ? UP_STEP : DOWN_STEP;
+  }
+  return ys;
+}
+
+// ------------------------------------------------------------ animation
+function addAnim(card, x0, y0, x1, y1, o = {}) {
+  for (const a of anims.slice())
+    if (a.card === card) anims.splice(anims.indexOf(a), 1);
+  anims.push({card, x0, y0, x1, y1,
+              t0: performance.now() + (o.delay || 0),
+              dur: o.dur || 450, shrink: !!o.shrink});
+}
+
+// Drop target under the cursor. X handling is unchanged; the y range is
+// widened for card-to-card (column-to-column) moves: any y from the column
+// top down to the bottom of the window counts, except over the stock pile.
+function columnAt(x, y, wide = false) {
+  const yMax = wide ? HEIGHT : COL_BOTTOM;
+  if (!(COL_TOP - 10 <= y && y < yMax)) return null;
+  if (wide && collide(STOCK_RECT, x, y)) return null;
+  for (let c = 0; c < 10; c++)
+    if (COL_X[c] - 6 <= x && x < COL_X[c] + CARD_W + 6) return c;
+  return null;
+}
+
+function findCardAt(game, x, y) {
+  for (let c = 0; c < 10; c++) {
+    if (!(COL_X[c] <= x && x < COL_X[c] + CARD_W)) continue;
+    const cards = game.table[c];
+    const ys = cardYs(cards);
+    for (let i = cards.length - 1; i >= 0; i--) {
+      if (!cards[i].faceUp) break;
+      const top = ys[i];
+      const bottom = i + 1 < cards.length ? ys[i + 1] : top + CARD_H;
+      if (top <= y && y < bottom + 4) return [c, i];
+    }
+  }
+  return null;
+}
+
+// ------------------------------------------------------------ input
+function startDrag(game, x, y) {
+  const hit = findCardAt(game, x, y);
+  if (!hit) return null;
+  if (!game.canPick(hit[0], hit[1])) {
+    game.setMsg("Only the top of a descending run can be moved.");
+    return null;
+  }
+  const [c, i] = hit;
+  const ys = cardYs(game.table[c]);
+  return {col: c, idx: i, off: [x - COL_X[c], y - ys[i]], pos: [x, y]};
+}
+
+function dropDrag(game, drag, x, y) {
+  const target = columnAt(x, y, true);
+  if (target !== null && target !== drag.col)
+    game.move(drag.col, drag.idx, target);
+}
+
+function handleDoubleClick(game, x, y) {
+  const hit = findCardAt(game, x, y);
+  if (!hit || !game.canPick(hit[0], hit[1])) return;
+  const [src, idx] = hit;
+  const dst = game.autoDest(src, game.table[src][idx].rank);
+  if (dst === null) {
+    game.setMsg("No valid destination.");
+    return;
+  }
+  game.move(src, idx, dst);
+}
+
+// ------------------------------------------------------------ rendering
+const BG = "#1c543a", GOLD = "#ffcd46", WHITE = "#f5f5f5";
+
+function fmtTime(ms) {
+  const s = Math.floor(ms / 1000);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+function text(str, x, y, size, color, align = "left", baseline = "top") {
+  ctx.font = `${Math.round(size)}px sans-serif`;
+  ctx.fillStyle = color;
+  ctx.textAlign = align;
+  ctx.textBaseline = baseline;
+  ctx.fillText(str, x, y);
+}
+
+function textW(str, size) {
+  ctx.font = `${Math.round(size)}px sans-serif`;
+  return ctx.measureText(str).width;
+}
+
+function slot(x, y, w, h, fillA, lineA) {
+  const r = px(7);
+  roundRect(ctx, x, y, w, h, r);
+  ctx.fillStyle = `rgba(255,255,255,${fillA / 255})`;
+  ctx.fill();
+  ctx.strokeStyle = `rgba(255,255,255,${lineA / 255})`;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+}
+
+function drawCard(card, x, y) {
+  blit(card.faceUp ? faceImgs[card.rank] : backImg, x, y, CARD_W, CARD_H);
+}
+
+function button(b, labelStr) {
+  const r = px(6);
+  roundRect(ctx, b.x, b.y, b.w, b.h, r);
+  ctx.fillStyle = "#0e3626";
+  ctx.fill();
+  ctx.strokeStyle = WHITE;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  // grow the label with the window but shrink it back so it always fits
+  // inside the fixed-size button (also when maximized)
+  let size = Math.max(12, Math.round(22 * SCALE));
+  size = Math.min(size, b.h - 8);
+  const maxW = b.w - 10;
+  while (size > 9 && textW(labelStr, size) > maxW) size -= 1;
+  text(labelStr, b.x + b.w / 2, b.y + b.h / 2, size, WHITE, "center", "middle");
+}
+
+function draw(game, drag) {
+  const now = performance.now();
+  anims = anims.filter(a => now < a.t0 + a.dur);
+  ctx.fillStyle = BG;
+  ctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+  // top bar
+  text("Spider Solitaire  (one suit)", MARGIN, px(16),
+       Math.max(16, 34 * SCALE), WHITE);
+  const info = `Score ${game.score}     Moves ${game.moves}     ` +
+               `Sets ${game.completed}/8     Time ${fmtTime(game.elapsedMs())}`;
+  text(info, WIDTH / 2, px(26), Math.max(12, 22 * SCALE), WHITE, "center");
+  button(NEW_BTN, "New game (N)");
+  button(UNDO_BTN, "Move back (U)");
+
+  // empty column slots
+  for (let c = 0; c < 10; c++)
+    slot(COL_X[c], COL_TOP, CARD_W, SLOT_H, 28, 200);
+
+  // cards (dragged run hidden from its column; flying cards drawn later)
+  const flying = new Set(anims.map(a => a.card));
+  for (let c = 0; c < 10; c++) {
+    let cards = game.table[c];
+    if (drag !== null && c === drag.col) cards = cards.slice(0, drag.idx);
+    const ys = cardYs(cards);
+    cards.forEach((card, i) => {
+      if (flying.has(card)) return;
+      drawCard(card, COL_X[c], ys[i]);
+    });
+  }
+
+  // completed sets
+  text(`Completed: ${game.completed}/8`, SET_X0, SET_Y - px(22),
+       Math.max(12, 22 * SCALE), WHITE);
+  for (let k = 0; k < 8; k++) {
+    const x = SET_X0 + k * SET_GAP;
+    if (k < game.completed)
+      blit(kingImg, x, SET_Y, SET_W, SET_H);
+    else
+      slot(x, SET_Y, SET_W, SET_H, 0, 70);
+  }
+
+  // stock
+  if (game.stock.length) {
+    for (let k = 0; k < Math.min(Math.floor(game.stock.length / 10), 8); k++)
+      blit(backImg, STOCK_RECT.x + px(5) * k,
+           STOCK_RECT.y + px(2) * k, CARD_W, CARD_H);
+    const s = `${game.stock.length} cards - click it or press D`;
+    text(s, STOCK_RECT.x + CARD_W / 2, STOCK_RECT.y - px(22),
+         Math.max(12, 22 * SCALE), WHITE, "center");
+  }
+
+  // dragged run + hint on valid target column
+  if (drag !== null) {
+    const c = drag.col, i = drag.idx;
+    const topRank = game.table[c][i].rank;
+    const target = columnAt(drag.pos[0], drag.pos[1], true);
+    if (target !== null && target !== c && game.canDrop(target, topRank)) {
+      const tcol = game.table[target];
+      const bottom = !tcol.length ? COL_TOP + CARD_H
+                                  : cardYs(tcol).at(-1) + CARD_H;
+      roundRect(ctx, COL_X[target] - px(5), COL_TOP - px(8),
+                CARD_W + px(10), bottom - COL_TOP + px(16), 9);
+      ctx.strokeStyle = GOLD;
+      ctx.lineWidth = 3;
+      ctx.stroke();
+    }
+    const x = drag.pos[0] - drag.off[0], y = drag.pos[1] - drag.off[1];
+    game.table[c].slice(i).forEach((card, k) => drawCard(card, x, y + k * UP_STEP));
+  }
+
+  // animated cards (stock deals, sets flying to the ready slots)
+  for (const a of anims) {
+    let t = (now - a.t0) / a.dur;
+    if (t < 0) continue;
+    t = Math.min(t, 1);
+    const x = a.x0 + (a.x1 - a.x0) * t;
+    const y = a.y0 + (a.y1 - a.y0) * t;
+    if (a.shrink) {
+      const w = Math.round(CARD_W + (SET_W - CARD_W) * t);
+      const h = Math.round(CARD_H + (SET_H - CARD_H) * t);
+      blit(faceImgs[a.card.rank], x, y, w, h);
+    } else {
+      blit(faceImgs[a.card.rank], x, y, CARD_W, CARD_H);
+    }
+  }
+
+  // transient message
+  if (game.message && performance.now() < game.msgUntil)
+    text(game.message, WIDTH / 2, px(54), Math.max(12, 22 * SCALE),
+         "#ffe678", "center");
+
+  // win overlay
+  if (game.completed === 8) {
+    ctx.fillStyle = "rgba(0,0,0,0.59)";
+    ctx.fillRect(0, 0, WIDTH, HEIGHT);
+    text("You win!", WIDTH / 2, HEIGHT / 2 - px(150),
+         Math.max(34, 76 * SCALE), WHITE, "center", "middle");
+    text(`Score ${game.score}    Moves ${game.moves}    ` +
+         `Time ${fmtTime(game.elapsedMs())}    -    press N for a new game`,
+         WIDTH / 2, HEIGHT / 2 + px(40), Math.max(12, 22 * SCALE),
+         WHITE, "center", "middle");
+  }
+}
+
+// ------------------------------------------------------------ window sizing
+function onResize() {
+  WIDTH = Math.max(MIN_W, window.innerWidth);
+  HEIGHT = Math.max(MIN_H, window.innerHeight);
+  computeLayout();
+  const dpr = window.devicePixelRatio || 1;
+  canvas.style.width = WIDTH + "px";
+  canvas.style.height = HEIGHT + "px";
+  canvas.width = Math.round(WIDTH * dpr);
+  canvas.height = Math.round(HEIGHT * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+// ------------------------------------------------------------ main
+computeLayout();
+onResize();
+const game = new Game();
+game.newGame();
+let lastClick = [0, 0, 0];
+let drag = null;
+
+window.addEventListener("resize", onResize);
+
+canvas.addEventListener("mousedown", e => {
+  if (e.button === 2) return;
+  const x = e.clientX, y = e.clientY;
+  const now = performance.now();
+  const dbl = now - lastClick[2] < 350 &&
+              Math.abs(x - lastClick[0]) < 8 && Math.abs(y - lastClick[1]) < 8;
+  lastClick = [x, y, now];
+  if (collide(STOCK_RECT, x, y)) { game.dealStock(); drag = null; }
+  else if (collide(NEW_BTN, x, y)) { game.newGame(); drag = null; }
+  else if (collide(UNDO_BTN, x, y)) { game.undo(); drag = null; }
+  else if (dbl) { handleDoubleClick(game, x, y); drag = null; }
+  else drag = startDrag(game, x, y);
+});
+
+window.addEventListener("mousemove", e => {
+  if (drag !== null) drag.pos = [e.clientX, e.clientY];
+});
+
+window.addEventListener("mouseup", e => {
+  if (e.button === 2) return;
+  if (drag !== null) { dropDrag(game, drag, e.clientX, e.clientY); drag = null; }
+});
+
+canvas.addEventListener("contextmenu", e => {
+  e.preventDefault();
+  drag = null;
+});
+
+window.addEventListener("keydown", e => {
+  if (e.key === "n" || e.key === "N") { game.newGame(); drag = null; }
+  else if (e.key === "u" || e.key === "U") { game.undo(); drag = null; }
+  else if (e.key === "d" || e.key === "D") game.dealStock();
+});
+
+loadCardImages().then(() => {
+  (function frame() {
+    draw(game, drag);
+    requestAnimationFrame(frame);
+  })();
+});
+</script>
+</body>
+</html>

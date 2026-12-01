@@ -1,0 +1,63 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "llama.cpp/qwen38-27b",
+  "lsp": true,
+
+  "provider": {
+    "llama.cpp": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "llama-server (local)",
+
+      "options": {
+        "baseURL": "http://127.0.0.1:8080/v1"
+      },
+
+      "models": {
+        "qwen38-27b": {
+          "id": "ista-qwen38-27b",
+          "name": "Qwen3.8 27B local",
+          "options": {
+            "reasoning_budget_tokens": 2048
+          },
+          "limit": {
+            "context": 65536,
+            "output": 8192
+          }
+        }
+      }
+    }
+  },
+
+  "compaction": {
+    "auto": true,
+    "tail_turns": 9,
+    "prune": true,
+    "reserved": 4000
+  },
+
+  "mcp": {
+    "servers": {
+      "spider": {
+        "type": "remote",
+        "url": "http://127.0.0.1:8765/mcp",
+        "protocol": "legacy"
+      }
+    }
+  },
+
+  "tool_output": {
+    "max_lines": 150,
+    "max_bytes": 6144
+  },
+
+  "permission": {
+    "external_directory": {
+      "/etc/**": "allow",
+      "/usr/**": "allow",
+      "/var/**": "allow"
+    },
+
+    "bash": "allow"
+  }
+
+}
