@@ -1,0 +1,5 @@
+# Direct dependencies (spider-venv recreates with: pip install -r requirements.txt)
+# Game: pygame + CairoSVG (SVG card rendering). MCP API + solver: mcp.
+pygame==2.6.1
+CairoSVG==2.9.1
+mcp==2.3.0
