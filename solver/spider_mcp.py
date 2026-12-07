@@ -97,3 +97,18 @@ class SpiderMCP:
     def new_game(self):
         """Start a fresh shuffled game."""
         return self.call("new_game")
+
+    # ------------------------------------------------- cosmetic hints
+    # (safe for fair play: they only draw outlines, never touch state)
+    def show_hint(self, src, dst, count=0):
+        """Highlight a planned move on the board (gold outlines)."""
+        return self.call("show_hint", src_column=src, dst_column=dst,
+                         count=count)
+
+    def show_deal_hint(self):
+        """Highlight the stock as the next planned action."""
+        return self.call("show_deal_hint")
+
+    def clear_hint(self):
+        """Remove the highlighted hint."""
+        return self.call("clear_hint")

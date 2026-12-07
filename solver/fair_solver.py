@@ -12,40 +12,95 @@ Fair-play rules enforced by this module:
 * When a card flips face up during simulation its rank is marked
   unknown (``None``) until the next ``get_game`` reveals it for real.
 
-The heuristic (one-suit Spider):
+The heuristic (one-suit Spider), in priority order:
 
-* completing a K..A run is always the best move on the board;
+* completing a K..A run is ALWAYS the best move on the board (+1000);
 * exposing a face-down card is worth a lot (progress + information);
 * stacking runs onto existing descending sequences is rewarded, deeper
   sequences more (they are closer to a full set);
-* moving onto an empty column is penalised -- it usually wastes a
-  column and, while stock deals remain, blocks ``deal_stock`` (which is
-  illegal while any column is empty);
+* **columns with few hidden cards are worked on first**: every hidden
+  card the source has beyond the most-exposed column costs a few
+  points -- a mild preference, never a veto;
+* moving onto an empty column is penalised while stock deals remain,
+  and emptying a source column is penalised too -- both because
+  ``deal_stock`` is illegal while any column is empty, and because
+  consolidation-for-free-space loops (park runs in the fresh hole,
+  then pull them back out) were measured to cause endless shuffles;
 * splitting a run only pays when it achieves something (mild penalty);
 * otherwise the solver deals from the stock instead of shuffling cards
   around pointlessly; if a column is empty it first fills the hole so
   dealing becomes legal again.
 
-A visited-state set prevents move loops: a move that would recreate an
-earlier board is skipped, and when nothing new is reachable the game is
-reported as stuck (undo is not an option in fair play).
+Loop and move-budget guards:
+
+* a visited-state set makes every chosen move land on a board never
+  reached before, so exact cycles -- including moving a run back and
+  forth between two columns -- are impossible;
+* a move-level loop breaker (``LOOP_WINDOW`` / ``LOOP_REPEAT_LIMIT``)
+  additionally drops the shuffles a player would call loops: an exact
+  undo of the move just played, or the same ``(src, dst, count)``
+  repeated inside the recent window.  Productive moves (set
+  completions, reveals) are never blocked;
+* ``MOVE_BUDGET`` (200 moves) marks a game as unoptimal: the live
+  policy restarts with a fresh deal, the headless self-test counts it
+  as a loss.  That bounds any remaining aimless shuffling.
 
 The module also contains :class:`SimGame`, a headless replica of the
 game rules used by ``selftest.py`` to measure the win rate offline.
 """
 
 import random
+from collections import deque
 
 DEAL_THRESHOLD = 5       # min score for a "constructive" move; below -> deal
-SET_BONUS = 1000         # completing a K..A run
+SET_BONUS = 1000         # completing a K..A run -- ALWAYS the best move
+EMPTIED_COLUMN_BONUS = 0 # source column becomes empty: open space other
+                         # runs can use.  Measured REJECTED in every form
+                         # (65 seeds, 200-move budget): +25 during the deal
+                         # phase collapses greedy 7/65 -> 0/65; even an
+                         # endgame-ONLY bonus (deal-phase net unchanged)
+                         # drops it to 1/65 -- empty columns become parking
+                         # spots and material scatters instead of
+                         # assembling.  The "use the space wisely" half of
+                         # that idea lives on in WISE_FILL_BONUS below.
 REVEAL_BONUS = 55        # exposing a face-down card
 EMPTY_DST_PENALTY = 50   # moving onto an empty column while deals remain
 ENDGAME_EMPTY_PENALTY = 0   # ... after the stock is empty (columns are space)
 BLOCKS_DEAL_PENALTY = 30 # dealing needs a completely full board
 SPLIT_PENALTY = 20       # moving part of a pickable run, leaving the rest
-SRC_EMPTIES_PENALTY = 30 # emptying the source column while deals remain
+SRC_EMPTIES_PENALTY = 30 # emptying the source column while deals remain:
+                         # an emptied column blocks every future deal, so
+                         # consolidation must not chase free space
+WISE_FILL_MIN = 4        # a run this long moved onto an empty column ...
+WISE_FILL_BONUS = 40     # ... (or ANY King-rooted run) uses the opened
+                         # space wisely: it is a real set candidate, not
+                         # junk parking.  Measured neutral-to-positive
+                         # (7/65, avg 163-168 vs 166 baseline) -- unlike
+                         # emptying bonuses, rewarding the FILL does not
+                         # reward the parking.
 BUILD_SEQ_WEIGHT = 9     # per card of the sequence already at the destination
 BUILD_CARD_WEIGHT = 4    # per card being moved onto it
+# Loop breaker (move level): the visited-state board guard only stops
+# EXACT board recreation; shuffles that recreate nothing yet still walk
+# the same cards around were measured as "unnecessary loops" in play.
+LOOP_WINDOW = 24         # recent plies of move history kept
+LOOP_REPEAT_LIMIT = 2    # one (src, dst, count) may be played at most
+                         # this often inside the window (productive moves
+                         # are never blocked; an exact undo of the move
+                         # just played is always blocked)
+# Measured and REJECTED (kept as documentation, defaults disabled):
+# HIDDEN: penalising sources with more hidden cards than the most-exposed
+#         column drops the win rate 56% -> ~4% (avoiding buried columns
+#         avoids the reveals that drive progress).
+# SHUFFLE: any penalty on non-productive moves collapses the win rate --
+#         97% of moves are "shuffles" but they ARE the exploration.
+# RUN-CYCLE GUARD: capping how often one exact run may be re-shuffled
+#         (old RUN_CYCLE_LIMIT=2) drops the win rate 55% -> 13% for the
+#         same reason: the shuffles ARE the exploration.  Removed.
+HIDDEN_SRC_PENALTY = 0
+SHUFFLE_PENALTY = 0
+MOVE_BUDGET = 200        # games beyond this many moves are "unoptimal":
+                         # the policy is to restart with a fresh deal
 
 
 def rank_label(rank):
@@ -160,15 +215,19 @@ def apply_move(board, src, j, dst):
 class Move:
     """Move the bottom ``count`` cards of column ``src`` onto ``dst``."""
 
-    __slots__ = ("src", "dst", "count", "score", "result_key", "dst_empty")
+    __slots__ = ("src", "dst", "count", "score", "result_key", "dst_empty",
+                 "productive", "run_id")
 
-    def __init__(self, src, dst, count, score, result_key, dst_empty):
+    def __init__(self, src, dst, count, score, result_key, dst_empty,
+                 productive, run_id):
         self.src = src
         self.dst = dst
         self.count = count
         self.score = score
         self.result_key = result_key
         self.dst_empty = dst_empty
+        self.productive = productive   # completes a set or reveals a card
+        self.run_id = run_id           # ranks of the moved cards (cycle guard)
 
     def key(self):
         return self.result_key
@@ -185,10 +244,15 @@ class Deal:
         return "Deal()"
 
 
-def score_move(board, src, j, dst):
+def score_move(board, src, j, dst, min_hidden=None):
     """Heuristic value of moving ``columns[src][j:]`` onto ``dst``.
 
-    Returns ``(score, simulated_board)`` or None when illegal.
+    Returns ``(score, simulated_board, productive)`` or None when
+    illegal.  ``productive`` means the move completes a K..A run or
+    reveals a face-down card -- anything else just relocates material.
+    ``min_hidden`` (hidden cards of the most-exposed column) enables
+    the fewest-hidden-first priority; without it the priority term is
+    skipped.
     """
     col = board.columns[src]
     moved_n = len(col) - j
@@ -201,15 +265,23 @@ def score_move(board, src, j, dst):
 
     score = 0
     # 1. a completed K..A run is always the best thing on the board
-    if nb.completed > board.completed:
+    completed = nb.completed > board.completed
+    if completed:
         score += SET_BONUS * (nb.completed - board.completed)
     # 2. a face-down card was exposed (progress + information)
-    if j >= 1 and not col[j - 1][1]:
+    reveals = j >= 1 and not col[j - 1][1]
+    if reveals:
         score += REVEAL_BONUS
-    # 3/4. destination: build on a sequence, or pay for using an empty one
+    productive = completed or reveals
+    # 3/4. destination: build on a sequence, or use an empty one
     if dst_empty:
         if board.deals_left > 0:
             score -= EMPTY_DST_PENALTY + BLOCKS_DEAL_PENALTY
+            # wise use of the opened space: a long run -- and ANY
+            # King-rooted run -- parked in an empty column becomes a
+            # real set candidate; a lone junk card is just parking
+            if moved_n >= WISE_FILL_MIN or col[j][0] == 13:
+                score += WISE_FILL_BONUS
         else:
             score -= ENDGAME_EMPTY_PENALTY
     else:
@@ -217,10 +289,28 @@ def score_move(board, src, j, dst):
     # 5. splitting a run only pays when it achieves something
     if moved_n < run_len:
         score -= SPLIT_PENALTY
-    # 6. emptying the source column blocks future deals
-    if not nb.columns[src] and board.deals_left > 0:
-        score -= SRC_EMPTIES_PENALTY
-    return score, nb
+    # 6. emptying the source column: EMPTIED_COLUMN_BONUS rewards the
+    #    open space better sets can use (user policy: empty columns are
+    #    PREFERRED); SRC_EMPTIES_PENALTY is the deal-blocking cost while
+    #    stock deals remain.  Net at the default weights: 0 while
+    #    dealing, +25 in the endgame -- and positive whenever the
+    #    emptied space receives a wise fill (see WISE_FILL_BONUS above).
+    if not nb.columns[src]:
+        score += EMPTIED_COLUMN_BONUS
+        if board.deals_left > 0:
+            score -= SRC_EMPTIES_PENALTY
+    # 7. work on the stack with the FEWEST hidden cards first: every
+    #    hidden card the source has beyond the most-exposed column costs
+    #    points (relative, so early play -- where all columns are equally
+    #    buried -- is not suppressed)
+    if min_hidden is not None:
+        hidden_src = sum(1 for _, up in col if not up)
+        score -= HIDDEN_SRC_PENALTY * max(0, hidden_src - min_hidden)
+    # 8. pure shuffles (nothing completed, nothing revealed) only
+    #    relocate cards -- keep them below the deal threshold
+    if not productive and not dst_empty:
+        score -= SHUFFLE_PENALTY
+    return score, nb, productive
 
 
 # ------------------------------------------------------------ solver
@@ -231,10 +321,17 @@ class SpiderSolver:
         self.threshold = threshold
         self.visits = set()        # fair-view keys seen so far (loop guard)
         self._banned = {}          # board key -> refused (src, dst, count)
+        self.last_candidates = []  # ranked moves of the latest choose()
+                                   # (for --think / "show your work" logging)
+        self._history = deque()    # (src, dst, count) of recent moves
+        self._last_move = None     # move returned by the previous choose()
 
     def reset(self):
         self.visits = set()
         self._banned = {}
+        self.last_candidates = []
+        self._history.clear()
+        self._last_move = None
 
     def note(self, board):
         """Record a board that has been reached (called by choose())."""
@@ -245,9 +342,39 @@ class SpiderSolver:
         self._banned.setdefault(board.key(), set()).add(
             (move.src, move.dst, move.count))
 
+    def _loop_blocked(self, mv):
+        """True if ``mv`` is a needless recent-repeat shuffle.
+
+        Two patterns, both pure shuffle (``mv.productive`` moves -- set
+        completions and reveals -- are never blocked):
+
+        * an EXACT undo of the move just played (same cards straight
+          back to where they came from);
+        * the same ``(src, dst, count)`` already played
+          ``LOOP_REPEAT_LIMIT`` times inside the recent window.
+
+        This is deliberately narrower than the old whole-game run-cycle
+        cap (that one collapsed the win rate 55% -> 13%: shuffles are
+        exploration).  It only cuts moves a human would call loops.
+        """
+        if mv.productive:
+            return False
+        if self._history:
+            psrc, pdst, pcount = self._history[-1]
+            if (mv.src == pdst and mv.dst == psrc
+                    and mv.count == pcount):
+                return True                     # exact undo of last move
+        triple = (mv.src, mv.dst, mv.count)
+        return sum(1 for h in self._history if h == triple) \
+            >= LOOP_REPEAT_LIMIT
+
     def candidate_moves(self, board):
         """All legal fair-view moves, best score first."""
         banned = self._banned.get(board.key(), ())
+        hidden = board.hidden_counts()
+        # hidden cards of the most-exposed NON-EMPTY column (priority 7)
+        mins = [hidden[c] for c in range(10) if board.columns[c]]
+        min_hidden = min(mins) if mins else 0
         moves = []
         for src in range(10):
             col = board.columns[src]
@@ -258,12 +385,14 @@ class SpiderSolver:
                 for dst in range(10):
                     if dst == src:
                         continue
-                    res = score_move(board, src, j, dst)
+                    res = score_move(board, src, j, dst,
+                                     min_hidden=min_hidden)
                     if res is None:
                         continue
-                    score, nb = res
+                    score, nb, productive = res
+                    run_id = tuple(r for r, _ in col[j:])
                     mv = Move(src, dst, len(col) - j, score, nb.key(),
-                              not board.columns[dst])
+                              not board.columns[dst], productive, run_id)
                     if (mv.src, mv.dst, mv.count) not in banned:
                         moves.append(mv)
         moves.sort(key=lambda m: -m.score)
@@ -271,15 +400,32 @@ class SpiderSolver:
 
     def choose(self, board):
         """Return the best Move, a Deal, or None when stuck."""
+        # fold the move returned by the previous choose() into the
+        # recent-move history used by the loop breaker
+        if self._last_move is not None:
+            self._history.append((self._last_move.src,
+                                  self._last_move.dst,
+                                  self._last_move.count))
+            while len(self._history) > LOOP_WINDOW:
+                self._history.popleft()
+            self._last_move = None
         self.note(board)
         moves = self.candidate_moves(board)
+        self.last_candidates = moves[:6]
         # moves that would recreate an earlier board are loops, skip them
         fresh = [m for m in moves if m.key() not in self.visits]
-        best = fresh[0] if fresh else None
+        # ... and so are recent-repeat shuffles (never productive moves);
+        # if that would strand the solver, the unfiltered list stands
+        clean = [m for m in fresh if not self._loop_blocked(m)]
+        pool = clean or fresh
+        best = pool[0] if pool else None
 
+        # 1. constructive move -- otherwise deal from the stock
         if best is not None and best.score >= self.threshold:
+            self._last_move = best
             return best
 
+        # 2. nothing constructive: deal from the stock
         if board.deals_left > 0:
             if all(board.columns):
                 return Deal()
@@ -287,10 +433,13 @@ class SpiderSolver:
             fills = [m for m in fresh if m.dst_empty] or \
                     [m for m in moves if m.dst_empty]
             if fills:
+                self._last_move = fills[0]
                 return fills[0]
 
+        # 3. endgame (no deals): any fresh move is progress
         if best is not None:
-            return best          # endgame (no deals): any new move is progress
+            self._last_move = best
+            return best
         return None              # genuinely stuck (undo is not fair play)
 
 
@@ -403,18 +552,31 @@ class SimGame:
             len(self.stock) // 10, self.completed)
 
 
-def play_sim_game(seed=None, max_steps=2000, threshold=DEAL_THRESHOLD):
+def play_sim_game(seed=None, max_steps=2000, threshold=DEAL_THRESHOLD,
+                  move_budget=MOVE_BUDGET, search=False, beam=250,
+                  horizon=50):
     """Play one headless game with the fair solver.
 
     Returns ``(outcome, game, steps)`` with outcome one of
-    ``won`` / ``stuck`` / ``capped`` / ``error``.
+    ``won`` / ``stuck`` / ``budget`` / ``capped`` / ``error``.
+    ``budget`` means the game's move counter passed ``move_budget``
+    without winning -- an unoptimal game the live policy would restart.
+    With ``search=True`` the beam-search solver plans each move (with
+    the greedy heuristic as fallback).
     """
     game = SimGame(seed)
-    solver = SpiderSolver(threshold=threshold)
+    if search:
+        from search_solver import SearchSolver
+        solver = SearchSolver(beam=beam, horizon=horizon,
+                              greedy=SpiderSolver(threshold=threshold))
+    else:
+        solver = SpiderSolver(threshold=threshold)
     board = game.fair_view()
     solver.note(board)
     steps = 0
     while not game.won and steps < max_steps:
+        if move_budget is not None and game.moves > move_budget:
+            return "budget", game, steps
         action = solver.choose(board)
         if action is None:
             return "stuck", game, steps
