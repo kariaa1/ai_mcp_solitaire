@@ -173,6 +173,42 @@ def start_server(bridge, port=8765):
             return snapshot(bridge.game)
         return run(action)
 
+    @server.tool()
+    def show_hint(src_column: int, dst_column: int, count: int = 0) -> dict:
+        """Highlight a planned move on the board with gold outlines (the
+        source run and the destination column) so a human can watch the
+        solver's thinking.  count 0 = the whole pickable run.  Cosmetic
+        only -- it does not change the game state."""
+        def action():
+            game = bridge.game
+            for c in (src_column, dst_column):
+                if not 0 <= c < 10:
+                    raise ValueError(f"column {c} out of range 0..9")
+            cards = game.table[src_column]
+            n = count or (_run_len(cards) if cards else 0)
+            if not cards or not 1 <= n <= len(cards):
+                raise ValueError(f"count {n} out of range 1..{len(cards)}")
+            game.hint = {"src": src_column, "dst": dst_column, "count": n}
+            return {"ok": True, **game.hint}
+        return run(action)
+
+    @server.tool()
+    def show_deal_hint() -> dict:
+        """Highlight the stock pile as the solver's next planned action
+        (deal).  Cosmetic only."""
+        def action():
+            bridge.game.hint = {"deal": True}
+            return {"ok": True}
+        return run(action)
+
+    @server.tool()
+    def clear_hint() -> dict:
+        """Remove any highlighted solver hint from the board."""
+        def action():
+            bridge.game.hint = None
+            return {"ok": True}
+        return run(action)
+
     app = server.streamable_http_app(json_response=True, stateless_http=True)
     uv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port,
                                        log_level="warning"))

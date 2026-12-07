@@ -23,6 +23,11 @@ read the board, move cards, deal from the stock, undo and start a new
 game.  --no-mcp disables it, --mcp-port N changes the port.  See
 mcp_api.py.
 
+Recording:  --record [PATH] appends every game (start, moves, deals,
+undos, win/abandon) to a JSON Lines file (default record.jsonl) so the
+play can later be used to teach / evaluate an AI solver.  A game that is
+restarted before it is won is recorded as "failed".  See recorder.py.
+
 Card art: SVG-cards 4.0.0 by htdebeer (https://github.com/htdebeer/SVG-cards),
 LGPL-2.1 -- see cards/LICENSE.
 """
@@ -37,6 +42,7 @@ import cairosvg
 import pygame
 
 import mcp_api
+from recorder import Recorder
 
 # ------------------------------------------------------------ layout
 WIDTH, HEIGHT = 1800, 1000
@@ -162,6 +168,8 @@ class Game:
         self.start_ms = pygame.time.get_ticks()
         self.end_ms = None
         self.undo_stack = []
+        self.hint = None          # solver-planned move to highlight
+        self.recorder = None      # recorder.Recorder or None (see --record)
 
     # ------------------------------------------------ undo
     def push_undo(self):
@@ -187,9 +195,19 @@ class Game:
         if self.completed < 8:
             self.end_ms = None
         anims.clear()
+        if self.recorder is not None:
+            self.recorder.on_undo()
         return True
 
     # ------------------------------------------------ setup
+    def _record_snapshot(self):
+        """Initial deal as plain data for the recorder (see recorder.py)."""
+        return {
+            "table": [[[c.rank, c.face_up] for c in col]
+                      for col in self.table],
+            "stock": list(self.stock),
+        }
+
     def new_game(self):
         deck = [r for r in range(1, 14) for _ in range(8)]   # 104 cards
         random.shuffle(deck)
@@ -208,7 +226,14 @@ class Game:
         self.start_ms = pygame.time.get_ticks()
         self.end_ms = None
         self.undo_stack = []
+        # solver hint: None, {"src", "dst", "count"} (move) or
+        # {"deal": True} -- drawn as gold outlines, purely cosmetic
+        self.hint = None
         anims.clear()
+        if self.recorder is not None:
+            # a game already in progress (not won) is closed as "failed"
+            self.recorder.on_new_game(self._record_snapshot(),
+                                      deals_left=len(self.stock) // 10)
 
     # ------------------------------------------------ rules
     def can_pick(self, col, idx):
@@ -235,6 +260,8 @@ class Game:
             cards[-1].face_up = True          # flip the newly exposed card
         self.moves += 1
         self.score -= 1
+        if self.recorder is not None:
+            self.recorder.on_move(src, idx, dst)
         self.check_sets()
         return True
 
@@ -257,6 +284,9 @@ class Game:
         if self.completed == 8:
             self.end_ms = pygame.time.get_ticks()
             self.set_msg("You win! Press N for a new game.", 10 ** 9)
+            if self.recorder is not None:
+                # guarded inside the recorder: recorded exactly once
+                self.recorder.on_win(self.moves, self.elapsed_ms() // 1000)
 
     def elapsed_ms(self):
         return (self.end_ms or pygame.time.get_ticks()) - self.start_ms
@@ -275,6 +305,8 @@ class Game:
             self.table[c].append(card)
             add_anim(card, STOCK_RECT.x, STOCK_RECT.y, COL_X[c],
                      card_ys(self.table[c])[-1], delay=c * 70, dur=450)
+        if self.recorder is not None:
+            self.recorder.on_deal(len(self.stock) // 10)
         self.check_sets()
 
     def auto_dest(self, src, rank):
@@ -461,6 +493,40 @@ def draw(screen, game, drag):
                 continue
             draw_card(screen, card, COL_X[c], ys[i])
 
+    # solver hint (purely cosmetic gold outlines): the planned move's
+    # source run + destination column, or the stock for a planned deal
+    hint = getattr(game, "hint", None)
+    if hint is not None:
+        if hint.get("deal"):
+            pygame.draw.rect(screen, GOLD,
+                             STOCK_RECT.inflate(_px(10), _px(10)),
+                             width=3, border_radius=9)
+        else:
+            src, dst = hint["src"], hint["dst"]
+            cards = game.table[src] if 0 <= src < 10 else []
+            n = hint.get("count", 0)
+            if cards and 1 <= n <= len(cards):
+                ys = card_ys(cards)
+                top = ys[len(cards) - n]
+                bottom = ys[-1] + CARD_H
+                pygame.draw.rect(screen, GOLD,
+                                 pygame.Rect(COL_X[src] - _px(5),
+                                             top - _px(4),
+                                             CARD_W + _px(10),
+                                             bottom - top + _px(8)),
+                                 width=3, border_radius=9)
+                if 0 <= dst < 10 and game.can_drop(dst, cards[-n].rank):
+                    tcol = game.table[dst]
+                    tbottom = (COL_TOP + CARD_H if not tcol
+                               else card_ys(tcol)[-1] + CARD_H)
+                    pygame.draw.rect(screen, GOLD,
+                                     pygame.Rect(COL_X[dst] - _px(5),
+                                                 COL_TOP - _px(8),
+                                                 CARD_W + _px(10),
+                                                 tbottom - COL_TOP
+                                                 + _px(16)),
+                                     width=3, border_radius=9)
+
     # completed sets
     label = font_small.render(f"Completed: {game.completed}/8", True, WHITE)
     screen.blit(label, (SET_X0, SET_Y - _px(22)))
@@ -552,7 +618,7 @@ def on_resize(w, h):
 
 
 # ------------------------------------------------------------ main loop
-def main(mcp_port=8765):
+def main(mcp_port=8765, record_path=None):
     pygame.init()
     _make_fonts()
     screen = pygame.display.set_mode((WIDTH, HEIGHT), pygame.RESIZABLE)
@@ -561,6 +627,14 @@ def main(mcp_port=8765):
     clock = pygame.time.Clock()
 
     game = Game()
+    if record_path:
+        try:
+            game.recorder = Recorder(record_path)
+            print(f"recording play to {record_path}", flush=True)
+        except OSError as exc:
+            print(f"cannot open record file {record_path!r}: {exc} "
+                  f"-- playing without recording", flush=True)
+            game.recorder = None
     game.new_game()
     last_click = [0, 0, 0]             # x, y, tick  (double-click detection)
     drag = None
@@ -579,6 +653,8 @@ def main(mcp_port=8765):
             print(f"MCP server failed to start: {exc}", flush=True)
 
     def quit_game():
+        if game.recorder is not None:
+            game.recorder.close()      # unfinished game -> "failed"
         if mcp_server is not None:
             mcp_server.should_exit = True
         pygame.quit()
@@ -663,9 +739,17 @@ def main(mcp_port=8765):
 
 if __name__ == "__main__":
     port = 8765
+    record_path = None
     args = sys.argv[1:]
     if "--no-mcp" in args:
         port = 0
     if "--mcp-port" in args:
         port = int(args[args.index("--mcp-port") + 1])
-    main(port)
+    if "--record" in args:
+        i = args.index("--record")
+        # --record takes an optional path; default record.jsonl
+        if i + 1 < len(args) and not args[i + 1].startswith("--"):
+            record_path = args[i + 1]
+        else:
+            record_path = "record.jsonl"
+    main(port, record_path)
