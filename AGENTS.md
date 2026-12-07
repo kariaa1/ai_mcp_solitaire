@@ -10,6 +10,7 @@ move rules.
 ./run_spider.sh                 # window + MCP server ($HOME/spider-venv)
 ./run_spider.sh --no-mcp        # window only
 ./run_spider.sh --mcp-port N
+./run_spider.sh --record [PATH] # also append play to a record file
 ```
 
 ## Game rules and scoring (`Game` class)
@@ -88,7 +89,10 @@ daemon thread), started by `main(mcp_port=8765)`. Not registered in
 `opencode.jsonc` — the solver talks to it through
 `solver/spider_mcp.py` directly. Tools: `get_game`,
 `move_cards(src_column, dst_column, count=0)` (0 = whole pickable run),
-`deal_stock`, `undo`, `new_game`.
+`deal_stock`, `undo`, `new_game`, plus cosmetic `show_hint` /
+`show_deal_hint` / `clear_hint` (gold outlines showing a planned move;
+state is not touched — the live solver uses them so a human can watch
+its thinking).
 
 - Threading: game state is touched ONLY on the pygame main thread —
   tool handlers enqueue a `_Command`, `bridge.process_commands()` runs
@@ -97,6 +101,19 @@ daemon thread), started by `main(mcp_port=8765)`. Not registered in
   message.
 - SDK: `mcp` 2.3.0 (v2 API: `MCPServer`, not FastMCP; result attrs are
   snake_case).
+
+## Record mode (`recorder.py`)
+
+`--record [PATH]` appends every game to a JSON Lines file (default
+`record.jsonl`): `meta` header once, then per episode a `game_start`
+(full initial deal), `move`/`deal`/`undo` events, and a `game_end`
+with `result: "won"|"failed"` — a game restarted before it is won is
+`failed`. Captures mouse, keyboard, buttons AND MCP moves alike (they
+all funnel through `Game.move/deal_stock/undo/new_game`). Sessions
+append; episode ids continue across sessions; an episode left open by
+a crash is closed as failed on the next start. `solver/replay_record.py`
+replays recorded episodes on `SimGame` and validates legality before
+records are used for imitation learning.
 
 ## Solver (`solver/`)
 
@@ -109,12 +126,22 @@ never reads hidden ranks or stock contents, never uses `undo`.
   heuristic move scoring, `SpiderSolver` (threshold policy +
   visited-state loop guard), `SimGame` (headless rules replica) and
   `play_sim_game()`.
+- `search_solver.py` — beam-search hybrid (`SearchSolver`): the greedy
+  solver makes every productive move and deal; only when it would just
+  shuffle does a beam search (over fair-board states, deals free) find
+  the shortest line completing the next set, executed step by step.
 - `solve_fair_live.py` — drives the running window over MCP
-  (`--new-game`, `--delay`, `--board`, `--max-steps`, `--threshold`).
-- `spider_mcp.py` — stdlib-only MCP client; wraps only get_game /
-  move_cards / deal_stock / new_game, so `undo` is unreachable.
+  (`--new-game`, `--delay`, `--board`, `--max-steps`, `--threshold`,
+  `--search`, `--beam`, `--horizon`, `--hint-delay`); campaign mode
+  (`--campaign N`) plays N deals back to back and restarts any game
+  past `--move-budget` moves as unoptimal.
+- `spider_mcp.py` — stdlib-only MCP client; wraps get_game /
+  move_cards / deal_stock / new_game / the hint tools, but not `undo`,
+  so it is unreachable from the solver.
 - `selftest.py` — offline win-rate test: `python3 selftest.py
-  --games 200` → ~51 % at the tuned weights.
+  --games 200` → ~51 % greedy at the tuned weights; `--search` for
+  the beam hybrid (~56 %, far fewer moves per win), `--move-budget`
+  for the restart policy.
 
 ## Tests
 
@@ -125,6 +152,10 @@ solver self-test:
 ```sh
 cd solver && python3 selftest.py --games 200   # -> win rate ~51%
 ```
+
+Recorded human games are validated with `cd solver && python3
+replay_record.py ../record.jsonl` (replays each episode on `SimGame`,
+exit 1 on any illegal move).
 
 End-to-end: start `./run_spider.sh`, then
 `python3 solver/solve_fair_live.py --new-game` plays the window to a
