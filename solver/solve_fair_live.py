@@ -1,112 +1,116 @@
-"""Play the live Spider Solitaire game in fair mode.
+"""Play the live Spider Solitaire window through its MCP API -- fairly.
 
-Only face-up cards, hidden-card counts and the number of deals are read
-from the MCP snapshot.  The stock is never peeked at and undo is never
-used.  Every phase plans a safe sequence of moves and stops at the first
-reveal or deal, then observes the new cards and re-plans.
+The solver drives the running pygame game over Streamable-HTTP MCP
+(http://127.0.0.1:PORT/mcp), so the game plays out locally on screen
+with all its animations.  Fair play:
+
+* only visible information is used -- ``FairBoard.from_snapshot`` drops
+  the ranks the server sends for face-down cards;
+* undo is never called (``spider_mcp.SpiderMCP`` does not even wrap it).
+
+Usage:
+    python3 solver/solve_fair_live.py [--port 8765] [--new-game]
+                                      [--delay 0.35] [--board]
+                                      [--max-steps 2000] [--threshold N]
 """
 
-import asyncio
-import json
-import os
-import random
-import sys
+import argparse
+import time
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import fair_solver as F
-
-URL = "http://127.0.0.1:8765/mcp"
-MOVE_DELAY = 0.0          # no delay
-
-
-async def call(session, name, args=None):
-    res = await session.call_tool(name, args or {})
-    if res.is_error:
-        raise RuntimeError(f"{name}: {res.content[0].text}")
-    return json.loads(res.content[0].text)
-
-
-async def run():
-    from mcp import ClientSession
-    from mcp.client.streamable_http import streamable_http_client
-
-    async with streamable_http_client(URL) as streams:
-        async with ClientSession(streams[0], streams[1]) as s:
-            await s.initialize()
-            snap = await call(s, "new_game")
-            print("fair game started "
-                  f"(score {snap['score']}, stock {snap['stock']})")
-
-            planner = F.FairPlanner(node_limit=30000)
-            seen = set()
-            phases = 0
-            while not snap["won"]:
-                phases += 1
-                if phases > 500:
-                    print("phase limit reached")
-                    return False
-
-                vis = F.visible_from_snapshot(snap)
-                hidden = sum(h for h, ups in vis[0])
-                board_cards = hidden + sum(len(ups) for h, ups in vis[0])
-                if snap["deals_left"] > 0 and board_cards < 10:
-                    print(f"phase {phases:3d}: dead position — only "
-                          f"{board_cards} cards on the board, cannot deal")
-                    return False
-                print(f"phase {phases:3d}: completed={snap['completed']} "
-                      f"hidden={hidden:2d} deals={snap['deals_left']}",
-                      end="", flush=True)
-
-                if vis in seen:
-                    moves = F.legal_moves(vis)
-                    if not moves:
-                        print("  stuck")
-                        return False
-                    mv = random.choice(moves)
-                    plan = [mv]
-                    print(f"  repeat -> random {mv}")
-                else:
-                    seen.add(vis)
-                    plan = planner.plan(vis)
-                    print(f"  nodes={planner.nodes} "
-                          f"plan={len(plan) if plan else 0}")
-                if not plan:
-                    print("  no plan")
-                    return False
-
-                failed = False
-                for mv in plan:
-                    await asyncio.sleep(MOVE_DELAY)
-                    try:
-                        if mv == F.DEAL:
-                            print("    deal")
-                            out = await call(s, "deal_stock")
-                        else:
-                            _, src, dst, n = mv
-                            print(f"    move {src} -> {dst} x{n}")
-                            out = await call(s, "move_cards",
-                                             {"src_column": src,
-                                              "dst_column": dst, "count": n})
-                    except RuntimeError as exc:
-                        print(f"    move failed: {exc}")
-                        failed = True
-                        break
-                    if out.get("won"):
-                        break
-                snap = await call(s, "get_game")
-                if failed and not snap["won"]:
-                    continue        # board changed unexpectedly; re-plan
-
-            print("FINAL:", {k: snap[k] for k in
-                             ("completed", "score", "moves", "won")})
-            return snap["won"]
+from fair_solver import (DEAL_THRESHOLD, FairBoard, SpiderSolver, Deal,
+                         board_to_text)
+from spider_mcp import SpiderMCP, MCPError
 
 
 def main():
-    ok = asyncio.run(run())
-    print("FAIR WIN" if ok else "FAIR LOSS")
-    return 0 if ok else 1
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--port", type=int, default=8765,
+                    help="MCP port of the running game (default 8765)")
+    ap.add_argument("--new-game", action="store_true",
+                    help="deal a fresh game before playing")
+    ap.add_argument("--delay", type=float, default=0.35,
+                    help="seconds between actions, so moves stay watchable")
+    ap.add_argument("--board", action="store_true",
+                    help="print the fair-view board after every step")
+    ap.add_argument("--max-steps", type=int, default=2000,
+                    help="safety cap on actions per game")
+    ap.add_argument("--threshold", type=int, default=None,
+                    help="override the deal-vs-move score threshold")
+    args = ap.parse_args()
+
+    client = SpiderMCP(url=f"http://127.0.0.1:{args.port}/mcp")
+    try:
+        client.connect()
+    except Exception as exc:
+        print(f"cannot reach the game's MCP server on port {args.port}: {exc}")
+        return 1
+
+    solver = SpiderSolver(threshold=(DEAL_THRESHOLD if args.threshold
+                                     is None else args.threshold))
+
+    if args.new_game:
+        client.new_game()
+        print("fresh game dealt -- playing the live window")
+    else:
+        print("playing the board currently in the window")
+
+    snap = client.get_game()
+    board = FairBoard.from_snapshot(snap)
+    solver.note(board)
+    if args.board:
+        print(board_to_text(board))
+
+    step = 0
+    try:
+        while not snap.get("won"):
+            action = solver.choose(board)
+            if action is None:
+                print("stuck -- no new fair move leads anywhere; "
+                      "stopping (undo is not fair play)")
+                break
+
+            if isinstance(action, Deal):
+                print(f"{step + 1:>4}. deal from stock "
+                      f"({board.deals_left} deal(s) left)")
+                try:
+                    client.deal_stock()
+                except MCPError as exc:
+                    print(f"     !! deal refused: {exc}")
+                    break
+            else:
+                print(f"{step + 1:>4}. {action}")
+                try:
+                    client.move_cards(action.src, action.dst, action.count)
+                except MCPError as exc:
+                    print(f"     !! move refused: {exc} -- re-planning")
+                    solver.ban(board, action)
+                    snap = client.get_game()
+                    board = FairBoard.from_snapshot(snap)
+                    continue
+
+            step += 1
+            snap = client.get_game()          # fresh truth, incl. revealed cards
+            board = FairBoard.from_snapshot(snap)
+            solver.note(board)
+            if args.board:
+                print(board_to_text(board))
+            print(f"       [sets {snap['completed']}/8  stock {snap['stock']}  "
+                  f"score {snap['score']}  moves {snap['moves']}  "
+                  f"time {snap['seconds']}s]")
+
+            if snap.get("won"):
+                print(f"WON!  score {snap['score']}  moves {snap['moves']}  "
+                      f"time {snap['seconds']}s")
+                break
+            if step >= args.max_steps:
+                print(f"move cap ({args.max_steps}) reached -- stopping")
+                break
+            if args.delay > 0:
+                time.sleep(args.delay)
+    except KeyboardInterrupt:
+        print("\ninterrupted -- leaving the board as it is")
+    return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(main())

@@ -84,8 +84,9 @@ move rules.
 ## MCP API (`mcp_api.py`)
 
 Streamable HTTP at `http://127.0.0.1:8765/mcp` (stateless, uvicorn
-daemon thread), started by `main(mcp_port=8765)`; registered in
-`opencode.jsonc` as remote server "spider". Tools: `get_game`,
+daemon thread), started by `main(mcp_port=8765)`. Not registered in
+`opencode.jsonc` — the solver talks to it through
+`solver/spider_mcp.py` directly. Tools: `get_game`,
 `move_cards(src_column, dst_column, count=0)` (0 = whole pickable run),
 `deal_stock`, `undo`, `new_game`.
 
@@ -102,21 +103,32 @@ daemon thread), started by `main(mcp_port=8765)`; registered in
 Fair-play MCP solver — see `solver/README.md`. Only visible info is
 used (face-up ranks, hidden-card counts, deals left, completed sets);
 never reads hidden ranks or stock contents, never uses `undo`.
-`solve_fair_live.py` drives the running window, `fair_solver.py` is the
-planner (also plays headless batch games), `spider_mcp.py` is a raw
-JSON-RPC/HTTP client that redacts hidden ranks.
+
+- `fair_solver.py` — pure-logic engine: `FairBoard` (the fair view;
+  `from_snapshot()` drops the face-down ranks the wire format leaks),
+  heuristic move scoring, `SpiderSolver` (threshold policy +
+  visited-state loop guard), `SimGame` (headless rules replica) and
+  `play_sim_game()`.
+- `solve_fair_live.py` — drives the running window over MCP
+  (`--new-game`, `--delay`, `--board`, `--max-steps`, `--threshold`).
+- `spider_mcp.py` — stdlib-only MCP client; wraps only get_game /
+  move_cards / deal_stock / new_game, so `undo` is unreachable.
+- `selftest.py` — offline win-rate test: `python3 selftest.py
+  --games 200` → ~51 % at the tuned weights.
 
 ## Tests
 
-Outside the repo: `/tmp/opencode/test_drag.py` (9 tests: drag, double
-click, deal+undo, completed set, resize invariants, MCP bridge
-call/error/timeout, MCP-over-HTTP round trip) and
-`/tmp/opencode/mcp_live_check.py`.
+The drag/MCP-bridge test files that used to live in `/tmp/opencode/`
+are gone (that directory is volatile). The in-repo offline test is the
+solver self-test:
 
 ```sh
-SDL_VIDEODRIVER=dummy PYTHONPATH=/home/kari/projects/sp_test \
-  spider-venv/bin/python /tmp/opencode/test_drag.py   # -> ALL TESTS PASSED
+cd solver && python3 selftest.py --games 200   # -> win rate ~51%
 ```
+
+End-to-end: start `./run_spider.sh`, then
+`python3 solver/solve_fair_live.py --new-game` plays the window to a
+`WON!` / `stuck` result.
 
 ## Choices the Spider rules leave open
 
