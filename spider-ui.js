@@ -17,7 +17,7 @@ const icons={
 const icon=name=>`<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${icons[name]}"/></svg>`;
 document.querySelectorAll("[data-icon]").forEach(el=>el.insertAdjacentHTML("afterbegin",icon(el.dataset.icon)));
 const panel=$("panel"),board=$("board");
-let config={felt:"green",back:"celestial",large:false,animate:!matchMedia("(prefers-reduced-motion: reduce)").matches,targets:true,auto:false,sound:false,record:false};
+let config={lighting:true,felt:"green",back:"celestial",large:false,animate:!matchMedia("(prefers-reduced-motion: reduce)").matches,targets:true,auto:false,sound:false,record:false};
 try{Object.assign(config,JSON.parse(localStorage.spiderPrefs||"{}"))}catch{}
 let game=new Spider(),drag,selection,lastTap,hint,hintIndex=0,toastTimer,audio;
 function message(s){
@@ -134,7 +134,7 @@ function render(){
   const deals=stock.length/10;
   $("pile").innerHTML=Array.from({length:deals},(_,i)=>`<i class="back" style="transform:translate(${i*5}%,${-i*2}%)"></i>`).join("")+`<em>${deals}</em>`;
   $("sets").innerHTML=Array.from({length:8},(_,i)=>`<div class="slot">${sets[i]?face(sets[i][0]):"♠"}</div>`).join("");
-  board.innerHTML=cols.map((col,i)=>`<div class="col" data-col="${i}">`+col.map((c,j)=>
+  board.innerHTML=cols.map((col,i)=>`<div class="col" data-col="${i}" style="--glint:${20+i*60/9}%">`+col.map((c,j)=>
     `<div class="card ${c.up?"up":"back"}" id="card${c.id}" data-index="${j}">${c.up?face(c):""}</div>`).join("")+"</div>").join("");
   const w=board.firstChild.offsetWidth,h=board.clientHeight;
   const portrait=matchMedia("(max-width:620px) and (orientation:portrait)").matches;
@@ -182,7 +182,8 @@ function animate(action,previous){
     const c=col.at(-1);
     if(!c||!previous.stock.includes(c))return;
     const el=cardAt(c.id),r=el.getBoundingClientRect();
-    el.animate([{transform:`translate(${pile.left-r.left}px,${pile.top-r.top}px) scale(.6)`},{transform:"none"}],
+    const start=tablePoint(pile.left,pile.top),end=tablePoint(r.left,r.top);
+    el.animate([{transform:`translate(${start.x-end.x}px,${start.y-end.y}px) scale(.6)`},{transform:"none"}],
       {duration:450,delay:i*70,fill:"backwards",easing:"ease-out"});
   });
   sets.forEach((set,k)=>{
@@ -459,17 +460,27 @@ function cancel(){
   clearSelection();
 }
 function clearSelection(){
-  if(drag)for(const el of drag.cards){el.style.transform="";el.classList.remove("lift")}
+  if(drag)for(const el of drag.cards){el.style.transform="";el.classList.remove("lift");el.style.removeProperty("--glint")}
   drag=selection=hint=null;
   highlight();
+}
+// Undo the table's perspective divide on its local z=0 plane.
+function tablePoint(x,y){
+  const table=$("table"),style=getComputedStyle(table);
+  const m=new DOMMatrixReadOnly(style.transform);
+  const [ox,oy]=style.transformOrigin.split(" ").map(parseFloat);
+  const sx=x-table.offsetLeft-ox,sy=y-table.offsetTop-oy;
+  const localY=sy/(m.m22-sy*m.m24);
+  return {x:ox+sx*(1+localY*m.m24)/m.m11,y:oy+localY};
 }
 function column(x,y){
   const r=board.getBoundingClientRect();
   if(y<r.top-10||y>r.bottom)return -1;
-  return [...board.children].findIndex(el=>{
-    const rect=el.getBoundingClientRect();
-    return x>=rect.left-6&&x<=rect.right+6;
-  });
+  const localX=tablePoint(x,y).x-tablePoint(r.left,r.bottom).x;
+  if(localX< -6||localX>board.clientWidth+6)return -1;
+  const gap=parseFloat(getComputedStyle(board).columnGap);
+  const index=Math.floor((localX+gap/2)*board.childElementCount/(board.clientWidth+gap));
+  return Math.max(0,Math.min(index,board.childElementCount-1));
 }
 board.onpointerdown=e=>{
   if(e.button!==0||drag)return;
@@ -485,7 +496,7 @@ board.onpointerdown=e=>{
   const cards=[...col.children].slice(+el.dataset.index);
   if(cards.length>game.run(src)){message("Move a descending run of one suit");return}
   selection={src,count:cards.length};
-  drag={...selection,cards,id:e.pointerId,x:e.clientX,y:e.clientY,dx:0,dy:0};
+  drag={...selection,cards,origin:tablePoint(e.clientX,e.clientY),id:e.pointerId,x:e.clientX,y:e.clientY,dx:0,dy:0};
   board.setPointerCapture(e.pointerId);
   highlight();
 };
@@ -494,9 +505,11 @@ board.onpointermove=e=>{
   drag.dx=e.clientX-drag.x;drag.dy=e.clientY-drag.y;
   if(!drag.moving&&Math.hypot(drag.dx,drag.dy)<5)return;
   drag.moving=true;
+  const point=tablePoint(e.clientX,e.clientY);
   for(const el of drag.cards){
     el.classList.add("lift");
-    el.style.transform=`translate(${drag.dx}px,${drag.dy}px)`;
+    if(config.lighting)el.style.setProperty("--glint",100*e.clientX/innerWidth+"%");
+    el.style.transform=`translate(${point.x-drag.origin.x}px,${point.y-drag.origin.y}px)`;
   }
   highlight();
 };
@@ -525,6 +538,8 @@ board.onpointercancel=cancel;
 document.oncontextmenu=e=>{e.preventDefault();cancel()};
 window.onresize=()=>{cancel();clearFlights();render()};
 function apply(){
+  if(config.lighting&&!document.body.style.getPropertyValue("--card-light"))bakeLighting();
+  document.body.dataset.light=config.lighting;
   document.body.dataset.felt=config.felt;
   document.body.dataset.back=config.back;
   $("sound").innerHTML=icon(config.sound?"sound":"mute");

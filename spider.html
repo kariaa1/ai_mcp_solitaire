@@ -10,8 +10,8 @@
 body[data-felt=blue]{--light:#295774;--dark:#102739;--ink:#0a1a28}
 body[data-felt=wine]{--light:#893e53;--dark:#461c2a;--ink:#2d131c}
 body[data-back=red]{--card:#8b223a}body[data-back=black]{--card:#262733}
-body{margin:0;color:#fffdf2;background:radial-gradient(ellipse at 50% 32%,var(--light),var(--dark) 94%);height:100dvh;display:flex;flex-direction:column;font:16px Arial,sans-serif;user-select:none;overflow:hidden}
-body:before{content:"";position:absolute;inset:0;background:url("data:image/svg+xml,%3Csvg viewBox='0 0 160 160' width='160' height='160' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence baseFrequency='.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Cpath fill='%23fff' filter='url(%23n)' d='M0 0h160v160H0z'/%3E%3C/svg%3E");opacity:.13;pointer-events:none}
+body{margin:0;color:#fffdf2;background:radial-gradient(ellipse,#553821,#170e09 80%);height:100dvh;display:flex;flex-direction:column;font:16px Arial,sans-serif;user-select:none;overflow:hidden}
+.inset:before{content:"";position:absolute;inset:0;background:url("data:image/svg+xml,%3Csvg viewBox='0 0 160 160' width='160' height='160' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence baseFrequency='.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Cpath fill='%23fff' filter='url(%23n)' d='M0 0h160v160H0z'/%3E%3C/svg%3E");opacity:.13;pointer-events:none}
 header,footer,.stats,nav,button,#sets,label{display:flex;align-items:center}
 header{height:clamp(60px,9vh,94px);padding:0 3.2vw;background:var(--ink);border-bottom:1px solid #efd39255;box-shadow:0 3px 14px #00211740;gap:10px;position:relative}
 header img{width:42px}
@@ -28,7 +28,7 @@ header #mode{margin-left:12px;border:1px solid #ffffff36;border-radius:25px;padd
 #mode svg{width:16px;height:16px}
 .gold{background:linear-gradient(#ffe1a0,#e9ba68);color:#223127;border:1px solid #f8d895;box-shadow:0 3px 6px #0002}
 .gold:hover{filter:brightness(1.07)}
-main{width:min(93.6vw,185vh);margin:auto;flex:1;display:flex;flex-direction:column;position:relative;min-height:0}
+main{width:min(calc(100% - 7vmin),173vh);margin:auto;flex:1;display:flex;flex-direction:column;position:relative;min-height:0}
 .stats{height:clamp(76px,13vh,145px);gap:clamp(18px,3vw,60px)}
 .stats>div:not(.space,#sets){display:grid;grid-template-columns:auto auto;column-gap:12px;row-gap:3px;align-items:center}
 .stats svg{grid-row:span 2;color:var(--accent);width:25px;height:25px}
@@ -36,7 +36,7 @@ small{font-size:11px;letter-spacing:1.55px;text-transform:uppercase;color:#fffC;
 strong{font-size:clamp(19px,1.65vw,32px);font-variant-numeric:tabular-nums}
 #sets{gap:.55vw}
 .slot{width:min(3.3vw,6.4vh);aspect-ratio:.73;background:#001d182d;border:1px dashed #ffffff47;border-radius:12%;color:#ffffff38;display:grid;place-items:center;font: min(1.8vw,3.8vh) Georgia}
-#board{display:grid;gap:var(--gap);grid-template-columns:repeat(10,1fr);flex:1;min-height:0;touch-action:none}
+#board{position:relative;display:grid;gap:var(--gap);grid-template-columns:repeat(10,1fr);flex:1;min-height:0;touch-action:none}
 .col{position:relative;container-type:inline-size}
 .card,.col:before,.back{position:absolute;width:100%;aspect-ratio:.735;border-radius:6% / 4.41%}
 .col:before{content:"";border:1px solid #ffffff35;background:#0001;box-sizing:border-box}
@@ -53,7 +53,7 @@ strong{font-size:clamp(19px,1.65vw,32px);font-variant-numeric:tabular-nums}
 .simple{font:bold 23cqw Arial;padding:2cqw 6cqw}
 .simple span{display:grid;place-items:center;font:64cqw Georgia}
 .red,b{color:#c42940}
-footer{--tray:clamp(95px,17vh,185px);height:var(--tray);justify-content:space-between;position:relative;margin-bottom:max(2vh,env(safe-area-inset-bottom))}
+footer{--tray:clamp(72px,15vh,170px);height:var(--tray);justify-content:space-between;position:relative;margin-bottom:max(1vh,env(safe-area-inset-bottom))}
 footer button{background:transparent}
 nav{position:absolute;left:50%;transform:translateX(-50%);background:var(--ink);border:1px solid #ffffff30;box-shadow:0 5px 16px #001c1740;border-radius:40px;padding:6px}
 nav button{padding:12px 23px;border-radius:28px}
@@ -89,8 +89,7 @@ a{color:var(--accent)}
 header{gap:2px;padding:0 2vw;height:52px}header img{width:30px}h1{font-size:21px}
 header button:not(.gold),header .gold,header #mode{padding:7px;margin:0;font-size:12px}
 .stats{height:65px;gap:12px}.stats svg{display:none}.stats>div:not(.space,#sets){display:block}small{display:block;font-size:9px}strong{font-size:16px}
-nav button,#restart{padding:8px;font-size:13px}footer{--tray:80px}
-main{width:96vw}
+nav button,#restart{padding:8px;font-size:13px}footer{--tray:72px}
 }
 @media(max-width:620px){
 #expand,#mode,#restart,#deal>span+span{display:none}
@@ -99,7 +98,7 @@ header .gold svg{display:none}header h1{font-size:18px}
 #pile{width:11vw}nav{left:auto;right:0;transform:none}
 .back{box-shadow:0 1px 2px #0008}
 }
-@media(max-height:460px){header{height:40px}.stats{height:46px}footer{--tray:56px}nav{padding:1px}}
+@media(max-height:460px){header{height:40px}.stats{height:46px}footer{--tray:54px}nav{padding:1px}}
 .slot{container-type:inline-size;overflow:hidden}
 .slot:has(.simple){background:#fff}
 .simple{white-space:nowrap;line-height:1.05}
@@ -170,6 +169,63 @@ body:has(#celebration) dialog::backdrop{background:#02130f38;backdrop-filter:non
 #credit .byline{font-size:.64em;letter-spacing:.13em;text-transform:uppercase;margin-right:.24em}
 #credit .version{font-size:.74em;letter-spacing:.02em;border:1px solid currentColor;border-radius:.32em;padding:.16em .28em}
 @media(max-height:460px){#credit{font-size:10px;bottom:max(2px,env(safe-area-inset-bottom))}}
+body[data-light=true] .inset{
+  background-image:var(--felt-light,none),radial-gradient(ellipse at 50% 32%,var(--light),var(--dark) 94%);
+  background-size:100% 100%;
+}
+[data-light=true] :is(.card,.back,.slot:has(.face,.simple))::before{
+  content:"";position:absolute;inset:0;pointer-events:none;z-index:1;border-radius:inherit;
+  background:var(--card-light,none) var(--glint,50%) center/220% 100% no-repeat,
+    linear-gradient(147deg,#fff3,transparent 38%,#4021000a 70%,#29160026);
+  box-shadow:inset 1px 1px 1px #fff9,inset -1px -2px 2px #140b003d;
+}
+[data-light=true] .slot{position:relative}
+[data-light=true] :is(.card,.back){isolation:isolate}
+[data-light=true] .up::before{opacity:.57}
+[data-light=true] #board{filter:drop-shadow(3px 6px 5px #0004)}
+[data-light=true] .card.lift{box-shadow:6px 14px 14px #0006}
+
+#table{
+  --rail:clamp(16px,3.8vmin,54px);
+  flex:1;min-height:0;display:flex;margin:0 .6vw 3.4vh;padding:var(--rail);
+  transform:perspective(270vh) rotateX(12deg) scale(.965,1.015);
+  border-radius:calc(var(--rail)*1.8);
+  background:linear-gradient(112deg,#ffdf9944,transparent 23%,#24080144 65%,#ffe4b933 81%,#1a060566),
+    url(walnut.svg) center/900px 160px,#643618;
+  box-shadow:inset 0 2px 3px #ffe4ad,inset 0 -4px 5px #1c0802, inset 0 0 0 5px #461b0999,
+    inset 0 0 0 6px #f7c47699,inset 0 0 8px 7px #31090077,0 5px #471e0b,0 10px 0 #230e05,0 14px 14px #000b;
+}
+.inset{
+  flex:1;min-width:0;position:relative;display:flex;flex-direction:column;border-radius:var(--rail);
+  background:radial-gradient(ellipse at 50% 32%,var(--light),var(--dark) 94%);
+  box-shadow:inset 0 0 16vmin #0005;
+}
+.inset:before{border-radius:inherit;opacity:.21}
+.inset:after{
+  content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  box-shadow:inset 0 3px 10px 3px #100701b5,0 1px 2px 2px #271105,0 2px 0 3px #ffda92,0 0 0 5px #53240b,0 0 0 6px #d6944f;
+  outline:1px solid #e8c27894;outline-offset:-8px;
+}
+.inset>i{position:absolute;width:8vmin;aspect-ratio:1;background:url(tooling.svg) center/contain;opacity:.82;pointer-events:none}
+.inset>i:nth-child(1){top:9px;left:9px}
+.inset>i:nth-child(2){top:9px;right:9px;transform:scaleX(-1)}
+.inset>i:nth-child(3){bottom:9px;left:9px;transform:scaleY(-1)}
+.inset>i:nth-child(4){bottom:9px;right:9px;transform:scale(-1)}
+.stats,footer{padding-inline:3vmin}
+#credit{bottom:2px;right:4vw}
+@media(max-width:850px),(max-height:520px){
+  #table{--rail:12px;transform:perspective(340vh) rotateX(9deg) scale(.98,1.005)}
+  main{width:calc(100% - 18px)}
+  .inset:after{outline-offset:-4px}
+  .inset>i{width:4vmin}
+  .stats,footer{padding-inline:1vmin}
+}
+@media(max-width:460px){
+  #table{--rail:9px}
+  .stats{gap:7px}
+  main{width:calc(100% - 10px)}
+  nav button{padding-inline:1.55vw}
+}
 </style>
 </head>
 <body>
@@ -182,6 +238,9 @@ body:has(#celebration) dialog::backdrop{background:#02130f38;backdrop-filter:non
 <button data-icon="settings" id="settings" title="Settings"></button>
 <button class="gold" data-action="new" data-icon="plus">New Game</button>
 </header>
+<div id="table">
+<div class="inset">
+<i></i><i></i><i></i><i></i>
 <main>
 <section class="stats">
 <div data-icon="trophy"><small>Score</small><strong id="score"></strong></div>
@@ -208,6 +267,7 @@ body:has(#celebration) dialog::backdrop{background:#02130f38;backdrop-filter:non
 <button id="restart" data-icon="restart" title="Restart this deal"></button>
 </footer>
 </main>
+</div></div>
 <div id="credit">
   <span class="byline">BUILT WITH</span>
   ChatGPT <span class="version">6.3</span>
@@ -231,6 +291,7 @@ body:has(#celebration) dialog::backdrop{background:#02130f38;backdrop-filter:non
 <h2>Settings</h2>
 <label>Table<select id="felt"><option value="green">Emerald</option><option value="blue">Midnight</option><option value="wine">Burgundy</option></select></label>
 <label>Card backs<span class="back" id="preview"></span><select id="back"><option value="celestial">Celestial</option><option value="lotus">Jade lotus</option><option value="sunrise">Sunrise</option><option value="navy">Sapphire</option><option value="red">Ruby</option><option value="black">Onyx</option></select></label>
+<label>Ray-traced lighting<input type="checkbox" id="lighting"></label>
 <label>Large ranks<input type="checkbox" id="large"></label>
 <label>Animations<input type="checkbox" id="animate"></label>
 <label>Highlight legal drops<input type="checkbox" id="targets"></label>
@@ -272,5 +333,6 @@ body:has(#celebration) dialog::backdrop{background:#02130f38;backdrop-filter:non
 </dialog>
 <script src="spider-game.js"></script>
 <script src="spider-solver.js"></script>
+<script src="spider-light.js"></script>
 <script src="spider-ui.js"></script>
 </body></html>

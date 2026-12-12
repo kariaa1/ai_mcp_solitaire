@@ -6,6 +6,7 @@ Open [spider.html](spider.html) in a browser to play offline. No installation or
 
 - One, two, or four suits with random, daily, or numbered deals
 - Hints, undo, redo, and game record export
+- Angled walnut table with gold trim and optional ray-traced lighting
 - Custom card backs, table colors, sounds, and animations
 - JavaScript solver with automatic finishing and step-by-step guidance
 - Optional deep search of up to 1,000,000 positions

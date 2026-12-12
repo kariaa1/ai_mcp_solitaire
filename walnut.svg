@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="160" viewBox="0 0 900 160" preserveAspectRatio="none">
+  <filter id="walnut" color-interpolation-filters="sRGB" x="0" y="0" width="100%" height="100%">
+    <feTurbulence type="fractalNoise" baseFrequency=".006 .22" numOctaves="3" stitchTiles="stitch" result="fibers"/>
+    <feTurbulence type="fractalNoise" baseFrequency=".004 .025" numOctaves="3" stitchTiles="stitch" result="warp"/>
+    <feDisplacementMap in="fibers" in2="warp" scale="36" xChannelSelector="R" yChannelSelector="G" result="grain"/>
+    <feComposite in="grain" in2="warp" operator="arithmetic" k2=".62" k3=".38"/>
+    <feColorMatrix values="1 0 0 0 0  1 0 0 0 0  1 0 0 0 0  0 0 0 0 1"/>
+    <feComponentTransfer>
+      <feFuncR type="table" tableValues=".13 .28 .67 .31 .56 .78 .35 .6"/>
+      <feFuncG type="table" tableValues=".045 .10 .32 .11 .22 .44 .12 .26"/>
+      <feFuncB type="table" tableValues=".02 .04 .13 .05 .08 .19 .045 .1"/>
+    </feComponentTransfer>
+  </filter>
+  <rect width="100%" height="100%" filter="url(#walnut)"/>
+</svg>
