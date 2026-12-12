@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 246" preserveAspectRatio="none">
+ <defs>
+  <linearGradient id="dawn" x2="0" y2="1"><stop stop-color="#51234d"/><stop offset=".38" stop-color="#e56052"/><stop offset=".65" stop-color="#ffc377"/></linearGradient>
+  <pattern id="waves" width="40" height="16" patternUnits="userSpaceOnUse" stroke="#efa277" fill="#382442" stroke-width="1.6">
+   <circle cx="0" cy="20" r="19"/><circle cx="40" cy="20" r="19"/>
+   <path d="M0 7Q12 7 14 16M40 7Q28 7 26 16M0 13L7 16M40 13L33 16"/>
+  </pattern>
+ </defs>
+ <rect width="180" height="246" fill="url(#dawn)"/>
+ <path d="M90 122 0 72V60ZM90 122 0 15V0ZM90 122 35 0H48ZM90 122 84 0H96ZM90 122 132 0H145ZM90 122 180 0V15ZM90 122 180 60V72Z" fill="#ffcd84" opacity=".35"/>
+ <circle cx="90" cy="118" r="51" fill="#ffe6a4" stroke="#ffbc75" stroke-width="5"/>
+ <path d="M0 124 35 99 57 118 91 89 128 126 152 108 180 113V201H0" fill="#a34554"/>
+ <path d="M0 106 54 151 97 120 117 139 180 88V246H0" fill="#382442" stroke="#ffbc75" stroke-width="2"/>
+ <path d="M0 146Q45 125 90 155T180 146V246H0" fill="url(#waves)" stroke="#ffbc75" stroke-width="3"/>
+ <path d="M63 53Q77 49 84 58Q90 47 104 46Q88 52 85 64Q79 55 63 53M107 36Q116 33 121 39Q127 31 136 32Q126 35 122 44Q116 38 107 36" fill="#331b36"/>
+ <rect x="7" y="7" width="166" height="232" rx="7" stroke="#ffda91" stroke-width="3" fill="none"/>
+ <path d="M18 7 7 18 18 29 29 18ZM162 7 151 18 162 29 173 18ZM18 217 7 228 18 239 29 228ZM162 217 151 228 162 239 173 228Z" fill="#ffda91"/>
+</svg>

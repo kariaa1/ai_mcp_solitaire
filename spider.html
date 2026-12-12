@@ -1,560 +1,276 @@
-<!DOCTYPE html>
-<html>
+<!doctype html>
+<html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Spider Solitaire (one suit)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spider Solitaire</title>
 <style>
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #1c543a; }
-  canvas { display: block; }
+*{box-sizing:border-box}
+:root{--accent:#f4d18c;--light:#158062;--dark:#054438;--ink:#072d27;--card:#143c70;--gap:clamp(4px,1.05vw,22px)}
+body[data-felt=blue]{--light:#295774;--dark:#102739;--ink:#0a1a28}
+body[data-felt=wine]{--light:#893e53;--dark:#461c2a;--ink:#2d131c}
+body[data-back=red]{--card:#8b223a}body[data-back=black]{--card:#262733}
+body{margin:0;color:#fffdf2;background:radial-gradient(ellipse at 50% 32%,var(--light),var(--dark) 94%);height:100dvh;display:flex;flex-direction:column;font:16px Arial,sans-serif;user-select:none;overflow:hidden}
+body:before{content:"";position:absolute;inset:0;background:url("data:image/svg+xml,%3Csvg viewBox='0 0 160 160' width='160' height='160' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence baseFrequency='.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Cpath fill='%23fff' filter='url(%23n)' d='M0 0h160v160H0z'/%3E%3C/svg%3E");opacity:.13;pointer-events:none}
+header,footer,.stats,nav,button,#sets,label{display:flex;align-items:center}
+header{height:clamp(60px,9vh,94px);padding:0 3.2vw;background:var(--ink);border-bottom:1px solid #efd39255;box-shadow:0 3px 14px #00211740;gap:10px;position:relative}
+header img{width:42px}
+h1,h2{font:normal clamp(24px,2.25vw,42px) Georgia,serif;margin:0}
+.space{flex:1}
+button,select,input{font:inherit;color:inherit;cursor:pointer;border:none;border-radius:10px;padding:12px 17px;background:#ffffff10}
+button{gap:9px;justify-content:center;font-size:15px;font-weight:600;white-space:nowrap;transition:background .15s,transform .15s}
+button:hover:enabled{background-color:#ffffff21}
+button:active:enabled{transform:translateY(2px)}
+button:disabled{opacity:.48;cursor:default}
+svg{width:21px;height:21px;flex-shrink:0}
+header button:not(.gold),#close{background:transparent;padding:10px}
+header #mode{margin-left:12px;border:1px solid #ffffff36;border-radius:25px;padding:8px 14px;font-size:14px;background:#ffffff0b}
+#mode svg{width:16px;height:16px}
+.gold{background:linear-gradient(#ffe1a0,#e9ba68);color:#223127;border:1px solid #f8d895;box-shadow:0 3px 6px #0002}
+.gold:hover{filter:brightness(1.07)}
+main{width:min(93.6vw,185vh);margin:auto;flex:1;display:flex;flex-direction:column;position:relative;min-height:0}
+.stats{height:clamp(76px,13vh,145px);gap:clamp(18px,3vw,60px)}
+.stats>div:not(.space,#sets){display:grid;grid-template-columns:auto auto;column-gap:12px;row-gap:3px;align-items:center}
+.stats svg{grid-row:span 2;color:var(--accent);width:25px;height:25px}
+small{font-size:11px;letter-spacing:1.55px;text-transform:uppercase;color:#fffC;font-weight:600}
+strong{font-size:clamp(19px,1.65vw,32px);font-variant-numeric:tabular-nums}
+#sets{gap:.55vw}
+.slot{width:min(3.3vw,6.4vh);aspect-ratio:.73;background:#001d182d;border:1px dashed #ffffff47;border-radius:12%;color:#ffffff38;display:grid;place-items:center;font: min(1.8vw,3.8vh) Georgia}
+#board{display:grid;gap:var(--gap);grid-template-columns:repeat(10,1fr);flex:1;min-height:0;touch-action:none}
+.col{position:relative;container-type:inline-size}
+.card,.col:before,.back{position:absolute;width:100%;aspect-ratio:.735;border-radius:6% / 4.41%}
+.col:before{content:"";border:1px solid #ffffff35;background:#0001;box-sizing:border-box}
+.card{background:#fffcf4;box-shadow:0 1px 2px #00191499,0 4px 8px #00171130;pointer-events:none;overflow:hidden;color:#151c27}
+.up{cursor:grab;pointer-events:auto}
+.face{display:block;width:100%;height:100%}
+.back{background:repeating-linear-gradient(45deg,transparent 0 6%,#ecd09555 6.1% 6.9%,transparent 7% 12%),repeating-linear-gradient(-45deg,transparent 0 6%,#ecd09555 6.1% 6.9%,transparent 7% 12%),var(--card);border:clamp(1px,.21vw,5px) solid #fbf6e8;box-shadow:inset 0 0 0 2px var(--card),inset 0 0 0 3px #efcc81,0 1px 4px #0008}
+.back:after{content:"";position:absolute;inset:30% 23%;border-radius:50%;border:1px solid var(--accent);background:var(--card) url(cards/spider-mark.svg) center/76% no-repeat}
+.target,.picked{outline:3px solid #ffdc72;box-shadow:0 0 18px #ffce4d99}
+.col.target{outline:none;box-shadow:none}
+.col.target:before{outline:3px solid #ffdc72}
+.picked{filter:brightness(.91)}
+.lift{z-index:10;pointer-events:none}
+.simple{font:bold 23cqw Arial;padding:2cqw 6cqw}
+.simple span{display:grid;place-items:center;font:64cqw Georgia}
+.red,b{color:#c42940}
+footer{--tray:clamp(95px,17vh,185px);height:var(--tray);justify-content:space-between;position:relative;margin-bottom:max(2vh,env(safe-area-inset-bottom))}
+footer button{background:transparent}
+nav{position:absolute;left:50%;transform:translateX(-50%);background:var(--ink);border:1px solid #ffffff30;box-shadow:0 5px 16px #001c1740;border-radius:40px;padding:6px}
+nav button{padding:12px 23px;border-radius:28px}
+nav svg,#restart svg{color:var(--accent)}
+nav button+button{position:relative}
+nav button+button:before{content:"";position:absolute;left:0;height:18px;border-left:1px solid #fff3}
+#deal{padding:0;gap:clamp(22px,3vw,54px)}
+#deal:hover{background:none;color:var(--accent)}
+#pile{position:relative;display:block;width:min(6.7vw,9vh);max-width:calc(var(--tray)*.54);aspect-ratio:.735;border:1px dashed #fff5;border-radius:7%}
+#pile .back{left:0;top:0;border-width:2px}
+#pile em{position:absolute;bottom:-6px;right:-10px;border-radius:50%;background:var(--accent);color:var(--ink);font: bold 16px/28px Arial;width:28px;box-shadow:0 2px 6px #0005}
+#restart{color:#ffffffc9;font-weight:400;padding:10px}
+#toast{position:absolute;bottom:19%;left:50%;transform:translateX(-50%);background:#091e1af5;padding:12px 20px;border-radius:25px;pointer-events:none;text-align:center}
+#toast:empty,[hidden]{display:none!important}
+dialog{background:var(--ink);color:white;border:1px solid #eacf8966;border-radius:20px;padding:32px;width:min(94vw,440px)}
+dialog::backdrop{background:#02130fcc;backdrop-filter:blur(4px)}
+h2{font-size:30px;color:var(--accent);margin-bottom:20px}
+#close{position:absolute;right:16px;top:16px}
+p{line-height:1.55;color:#fffd}
+label{justify-content:space-between;margin:12px 0;cursor:pointer;min-height:31px}
+select,input{padding:9px;background:#0003;accent-color:var(--accent)}
+option{background:var(--ink)}
+input[type=checkbox]{width:19px;height:19px}
+dialog button:not(#close),#seed{width:100%;margin-top:14px}
+.modes{display:flex;gap:7px}
+.modes label{flex:1;flex-direction:column;padding:15px 0;gap:8px;background:#ffffff0d;border:1px solid #fff2;border-radius:12px}
+.modes input{position:absolute;opacity:0}
+.modes label:has(:checked){border-color:var(--accent);background:#ffe5a320}
+.modes label:focus-within{outline:2px solid white}
+.modes span{font:22px Georgia}
+a{color:var(--accent)}
+@media(max-width:850px),(max-height:520px){
+header{gap:2px;padding:0 2vw;height:52px}header img{width:30px}h1{font-size:21px}
+header button:not(.gold),header .gold,header #mode{padding:7px;margin:0;font-size:12px}
+.stats{height:65px;gap:12px}.stats svg{display:none}.stats>div:not(.space,#sets){display:block}small{display:block;font-size:9px}strong{font-size:16px}
+nav button,#restart{padding:8px;font-size:13px}footer{--tray:80px}
+main{width:96vw}
+}
+@media(max-width:620px){
+#expand,#mode,#restart,#deal>span+span{display:none}
+header .gold svg{display:none}header h1{font-size:18px}
+#sets .slot{width:4vw;font-size:3vw}
+#pile{width:11vw}nav{left:auto;right:0;transform:none}
+.back{box-shadow:0 1px 2px #0008}
+}
+@media(max-height:460px){header{height:40px}.stats{height:46px}footer{--tray:56px}nav{padding:1px}}
+.slot{container-type:inline-size;overflow:hidden}
+.slot:has(.simple){background:#fff}
+.simple{white-space:nowrap;line-height:1.05}
+@media(max-width:620px){#restart{display:flex;position:absolute;bottom:100%;right:0;font-size:12px}}
+@media(max-width:620px) and (orientation:portrait){
+  .stats{height:88px}
+  #sets .slot{width:4.7vw;font-size:4vw}
+  .card,.col:before{aspect-ratio:.49}
+  .card .simple{font-size:41cqw;letter-spacing:-.04em;padding:3cqw;text-align:center}
+  .card .simple span{font-size:88cqw}
+  .card.back{background-size:140% 85%}
+  #restart{bottom:105%}
+  #board{margin-bottom:45px}
+  #toast{bottom:25%;width:max-content;max-width:90vw}
+}
+@media(max-width:365px){
+  header img{width:22px}
+  header h1{font-size:16px}
+  nav button{gap:4px;padding:7px 5px}
+  .stats{gap:7px}
+}
+/* Keep the suit visible above overlapping artwork on small screens. */
+.index{display:none}
+@media(max-width:699px){
+  .card .index{display:block;text-align:center;font:bold 24cqw/1.1 Arial}
+  .card .index+.face{height:calc(100% - 26.4cqw)}
+}
+@media(max-width:620px) and (orientation:portrait){
+  .card .index{font-size:41cqw;letter-spacing:-.04em}
+  .card .index+.face{height:calc(100% - 45.1cqw)}
+}
+#solve{color:var(--accent);min-width:6em}
+#solve[aria-pressed=true]{color:var(--ink);background:var(--accent)}
+#preview{position:relative;width:52px;margin:0 12px 0 auto;flex:none}
+body[data-back=celestial]{--art:url(cards/back-celestial.svg)}
+body[data-back=lotus]{--art:url(cards/back-lotus.svg)}
+body[data-back=sunrise]{--art:url(cards/back-sunrise.svg)}
+:is([data-back=celestial],[data-back=lotus],[data-back=sunrise]) .back{
+  background:var(--card) var(--art) center/100% 100% no-repeat;
+  box-shadow:0 1px 4px #0008;
+}
+:is([data-back=celestial],[data-back=lotus],[data-back=sunrise]) .back:after{display:none}
+@media(max-width:950px){nav button{padding:9px 11px}}
+@media(max-width:700px){nav button{padding:9px 7px;gap:4px}#solve{min-width:4em}}
+@media(max-width:460px){nav svg{display:none}nav button{padding:10px 2vw}}
+@media(max-width:380px){nav button{font-size:12px;padding:9px 1.6vw}#preview{width:37px}dialog{padding:20px}}
+#guide{display:flex;align-items:center;justify-content:center;gap:8px;background:var(--ink);border-radius:12px;padding:8px;margin-bottom:10px}
+#instruction{margin-right:12px}
+#guide button{padding:8px 12px}
+@media(max-width:750px){
+  #guide{flex-wrap:wrap;font-size:13px;gap:4px;padding:4px}
+  #instruction{width:100%;text-align:center;margin:0}
+  #guide button{font-size:12px;padding:5px 10px}
+}
+#celebration{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:21;perspective:900px}
+#celebration .card{top:0;left:0;width:min(14vw,12vh,126px);container-type:inline-size;transform:translateY(110vh);box-shadow:0 6px 15px #00191466}
+body:has(#celebration) dialog::backdrop{background:#02130f38;backdrop-filter:none}
+#searchStats{margin-top:16px;background:#0002;border-radius:10px;padding:12px 14px}
+#searchStats div{display:flex;justify-content:space-between;align-items:baseline;gap:12px;font-size:14px}
+#searchStats div+div{margin-top:6px}
+#searchStats b{font-size:17px;font-variant-numeric:tabular-nums;color:var(--accent)}
+#credit{
+  position:fixed;right:max(1vw,10px,env(safe-area-inset-right));bottom:max(1.2vh,5px,env(safe-area-inset-bottom));
+  display:flex;align-items:center;gap:.32em;white-space:nowrap;pointer-events:none;color:var(--accent);
+  font:700 clamp(12px,.95vw,16px)/1 Arial,sans-serif;letter-spacing:-.04em;
+  filter:drop-shadow(0 1px 2px #00191466);
+}
+#credit .byline{font-size:.64em;letter-spacing:.13em;text-transform:uppercase;margin-right:.24em}
+#credit .version{font-size:.74em;letter-spacing:.02em;border:1px solid currentColor;border-radius:.32em;padding:.16em .28em}
+@media(max-height:460px){#credit{font-size:10px;bottom:max(2px,env(safe-area-inset-bottom))}}
 </style>
 </head>
 <body>
-<canvas id="c"></canvas>
-<script>
-"use strict";
-/* Spider Solitaire (one suit) - single-file browser port of spider_solitaire.py
-   Drag a descending run onto a card one rank higher or an empty column.
-   Double click: auto-move.  Right click: cancel drag.
-   Stock / D: deal.  U / button: move back (undo).  N / button: new game.
-   Score 500, -1 per move, +100 per completed K..A set.  Timer runs from the
-   start of the game and stops on the win; undo does not affect it.
-   Card art: SVG-cards 4.0.0 by htdebeer, LGPL-2.1 - see cards/LICENSE.
-   The SVG files live in the cards/ subdirectory next to this file. */
-
-const canvas = document.getElementById("c");
-const ctx = canvas.getContext("2d");
-
-// ------------------------------------------------------------ layout
-let WIDTH = 1800, HEIGHT = 1000;
-const MIN_W = 720, MIN_H = 420, BASE_W = 1800, BASE_H = 1000;
-let SCALE, MARGIN, COL_TOP, CARD_W, CARD_H, COL_STEP, COL_X;
-let DOWN_STEP, UP_STEP, COL_BOTTOM, STOCK_RECT;
-let SET_X0, SET_Y, SET_W, SET_H, SET_GAP, SLOT_H, NEW_BTN, UNDO_BTN;
-
-function computeLayout() {
-  SCALE = Math.min(WIDTH / BASE_W, HEIGHT / BASE_H);
-  MARGIN = Math.max(8, Math.round(24 * SCALE));
-  COL_TOP = Math.max(60, Math.round(80 * SCALE));
-  CARD_W = Math.max(60, Math.round(168 * SCALE));
-  CARD_H = Math.max(83, Math.round(232 * SCALE));
-  COL_STEP = Math.max(CARD_W + 2, Math.round(176 * SCALE));
-  const fit = Math.floor((WIDTH - 2 * MARGIN - CARD_W) / 9);
-  COL_STEP = Math.max(CARD_W + 2, Math.min(COL_STEP, fit));
-  COL_X = Array.from({length: 10}, (_, i) => MARGIN + i * COL_STEP);
-  DOWN_STEP = Math.max(8, Math.round(24 * SCALE));
-  UP_STEP = Math.max(16, Math.round(48 * SCALE));
-  COL_BOTTOM = HEIGHT - Math.max(150, Math.round(252 * SCALE));
-  STOCK_RECT = {x: WIDTH - MARGIN - CARD_W, y: HEIGHT - 12 - CARD_H,
-                w: CARD_W, h: CARD_H};
-  SET_W = Math.max(44, Math.round(104 * SCALE));
-  SET_H = Math.max(60, Math.round(144 * SCALE));
-  SET_GAP = Math.max(SET_W + 3, Math.round(107 * SCALE));
-  SET_X0 = MARGIN;
-  SET_Y = HEIGHT - Math.max(8, Math.round(12 * SCALE)) - SET_H;
-  SLOT_H = Math.max(60, Math.round(160 * SCALE));
-  NEW_BTN = {x: WIDTH - 150, y: 14, w: 130, h: 30};
-  UNDO_BTN = {x: WIDTH - 290, y: 14, w: 130, h: 30};
-}
-
-function px(n) { return Math.max(1, Math.round(n * SCALE)); }
-function collide(r, x, y) {
-  return r.x <= x && x < r.x + r.w && r.y <= y && y < r.y + r.h;
-}
-
-// ------------------------------------------------------------ card art
-const CARD_SVG = {};
-for (let r = 1; r <= 10; r++) CARD_SVG[r] = `cards/spade_${r}.svg`;
-CARD_SVG[11] = "cards/spade_jack.svg";
-CARD_SVG[12] = "cards/spade_queen.svg";
-CARD_SVG[13] = "cards/spade_king.svg";
-
-let faceImgs = {}, backImg = null, kingImg = null, cardsReady = false;
-
-function loadCardImages() {
-  const load = src => new Promise(res => {
-    const img = new Image();
-    img.onload = img.onerror = () => res(img);
-    img.src = src;
-  });
-  const jobs = Object.keys(CARD_SVG).map(r =>
-    load(CARD_SVG[r]).then(img => { faceImgs[r] = img; }));
-  jobs.push(load("cards/back.svg").then(img => { backImg = img; }));
-  return Promise.all(jobs).then(() => {
-    kingImg = faceImgs[13];
-    cardsReady = true;
-  });
-}
-
-function blit(img, x, y, w, h) {
-  if (img && img.complete && img.naturalWidth) ctx.drawImage(img, x, y, w, h);
-}
-
-function roundRect(c, x, y, w, h, r) {
-  c.beginPath();
-  c.moveTo(x + r, y);
-  c.arcTo(x + w, y, x + w, y + h, r);
-  c.arcTo(x + w, y + h, x, y + h, r);
-  c.arcTo(x, y + h, x, y, r);
-  c.arcTo(x, y, x + w, y, r);
-  c.closePath();
-}
-
-
-// ------------------------------------------------------------ model
-let anims = [];
-
-class Game {
-  constructor() {
-    this.table = [];
-    this.stock = [];
-    this.completed = 0;
-    this.score = 500;
-    this.moves = 0;
-    this.message = "";
-    this.msgUntil = 0;
-    this.startMs = performance.now();
-    this.endMs = null;
-    this.undoStack = [];
-  }
-
-  newGame() {
-    const deck = [];
-    for (let r = 1; r <= 13; r++) for (let k = 0; k < 8; k++) deck.push(r);
-    for (let i = deck.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [deck[i], deck[j]] = [deck[j], deck[i]];
-    }
-    this.table = Array.from({length: 10}, () => []);
-    let idx = 0;
-    for (let c = 0; c < 10; c++) {
-      for (let k = 0; k < (c < 4 ? 6 : 5); k++)
-        this.table[c].push({rank: deck[idx++], faceUp: false});
-      this.table[c].at(-1).faceUp = true;
-    }
-    this.stock = deck.slice(idx);
-    this.completed = 0;
-    this.score = 500;
-    this.moves = 0;
-    this.message = "";
-    this.startMs = performance.now();
-    this.endMs = null;
-    this.undoStack = [];
-    anims = [];
-  }
-
-  pushUndo() {
-    this.undoStack.push({
-      table: this.table.map(col => col.map(c => ({...c}))),
-      stock: this.stock.slice(),
-      completed: this.completed,
-      score: this.score,
-      moves: this.moves,
-    });
-  }
-
-  undo() {
-    if (!this.undoStack.length) {
-      this.setMsg("Nothing to move back.");
-      return false;
-    }
-    const s = this.undoStack.pop();
-    this.table = s.table;
-    this.stock = s.stock;
-    this.completed = s.completed;
-    this.score = s.score;
-    this.moves = s.moves;
-    if (this.completed < 8) this.endMs = null;
-    anims = [];
-    return true;
-  }
-
-  canPick(col, idx) {
-    const cards = this.table[col];
-    if (idx >= cards.length || !cards[idx].faceUp) return false;
-    for (let i = idx; i < cards.length - 1; i++)
-      if (cards[i].rank !== cards[i + 1].rank + 1) return false;
-    return true;
-  }
-
-  canDrop(dst, topRank) {
-    const col = this.table[dst];
-    return !col.length || col.at(-1).rank === topRank + 1;
-  }
-
-  move(src, idx, dst) {
-    const cards = this.table[src];
-    if (!this.canPick(src, idx) || !this.canDrop(dst, cards[idx].rank))
-      return false;
-    this.pushUndo();
-    const moving = cards.splice(idx);
-    this.table[dst].push(...moving);
-    if (cards.length && !cards.at(-1).faceUp) cards.at(-1).faceUp = true;
-    this.moves++;
-    this.score--;
-    this.checkSets();
-    return true;
-  }
-
-  checkSets() {
-    for (let c = 0; c < 10; c++) {
-      while (this.table[c].length >= 13) {
-        const tail = this.table[c].slice(-13);
-        if (!tail.every((card, i) => card.rank === 13 - i)) break;
-        const ys = cardYs(this.table[c]);
-        const slotX = SET_X0 + this.completed * SET_GAP;
-        tail.forEach((card, i) =>
-          addAnim(card, COL_X[c], ys.at(-13 + i), slotX, SET_Y,
-                  {delay: (12 - i) * 40, dur: 500, shrink: true}));
-        this.table[c].splice(-13);
-        if (this.table[c].length && !this.table[c].at(-1).faceUp)
-          this.table[c].at(-1).faceUp = true;
-        this.completed++;
-        this.score += 100;
-      }
-    }
-    if (this.completed === 8) {
-      this.endMs = performance.now();
-      this.setMsg("You win! Press N for a new game.", 1e9);
-    }
-  }
-
-  dealStock() {
-    if (!this.stock.length) {
-      this.setMsg("No deals left.");
-      return;
-    }
-    if (this.table.some(col => !col.length)) {
-      this.setMsg("Cannot deal while a column is empty.");
-      return;
-    }
-    this.pushUndo();
-    for (let c = 0; c < 10; c++) {
-      const card = {rank: this.stock.pop(), faceUp: true};
-      this.table[c].push(card);
-      addAnim(card, STOCK_RECT.x, STOCK_RECT.y, COL_X[c],
-              cardYs(this.table[c]).at(-1), {delay: c * 70, dur: 450});
-    }
-    this.checkSets();
-  }
-
-  autoDest(src, rank) {
-    const valid = [];
-    const nonEmpty = [];
-    for (let c = 0; c < 10; c++)
-      if (c !== src && this.canDrop(c, rank)) {
-        valid.push(c);
-        if (this.table[c].length) nonEmpty.push(c);
-      }
-    if (!nonEmpty.length && !valid.length) return null;
-    return (nonEmpty.length ? nonEmpty : valid)[0];
-  }
-
-  setMsg(text, ms = 1600) {
-    this.message = text;
-    this.msgUntil = performance.now() + ms;
-  }
-
-  elapsedMs() { return (this.endMs ?? performance.now()) - this.startMs; }
-}
-
-// ------------------------------------------------------------ geometry
-function cardYs(cards) {
-  const ys = [];
-  let y = COL_TOP;
-  for (const card of cards) {
-    ys.push(y);
-    y += card.faceUp ? UP_STEP : DOWN_STEP;
-  }
-  return ys;
-}
-
-// ------------------------------------------------------------ animation
-function addAnim(card, x0, y0, x1, y1, o = {}) {
-  for (const a of anims.slice())
-    if (a.card === card) anims.splice(anims.indexOf(a), 1);
-  anims.push({card, x0, y0, x1, y1,
-              t0: performance.now() + (o.delay || 0),
-              dur: o.dur || 450, shrink: !!o.shrink});
-}
-
-// Drop target under the cursor. X handling is unchanged; the y range is
-// widened for card-to-card (column-to-column) moves: any y from the column
-// top down to the bottom of the window counts, except over the stock pile.
-function columnAt(x, y, wide = false) {
-  const yMax = wide ? HEIGHT : COL_BOTTOM;
-  if (!(COL_TOP - 10 <= y && y < yMax)) return null;
-  if (wide && collide(STOCK_RECT, x, y)) return null;
-  for (let c = 0; c < 10; c++)
-    if (COL_X[c] - 6 <= x && x < COL_X[c] + CARD_W + 6) return c;
-  return null;
-}
-
-function findCardAt(game, x, y) {
-  for (let c = 0; c < 10; c++) {
-    if (!(COL_X[c] <= x && x < COL_X[c] + CARD_W)) continue;
-    const cards = game.table[c];
-    const ys = cardYs(cards);
-    for (let i = cards.length - 1; i >= 0; i--) {
-      if (!cards[i].faceUp) break;
-      const top = ys[i];
-      const bottom = i + 1 < cards.length ? ys[i + 1] : top + CARD_H;
-      if (top <= y && y < bottom + 4) return [c, i];
-    }
-  }
-  return null;
-}
-
-// ------------------------------------------------------------ input
-function startDrag(game, x, y) {
-  const hit = findCardAt(game, x, y);
-  if (!hit) return null;
-  if (!game.canPick(hit[0], hit[1])) {
-    game.setMsg("Only the top of a descending run can be moved.");
-    return null;
-  }
-  const [c, i] = hit;
-  const ys = cardYs(game.table[c]);
-  return {col: c, idx: i, off: [x - COL_X[c], y - ys[i]], pos: [x, y]};
-}
-
-function dropDrag(game, drag, x, y) {
-  const target = columnAt(x, y, true);
-  if (target !== null && target !== drag.col)
-    game.move(drag.col, drag.idx, target);
-}
-
-function handleDoubleClick(game, x, y) {
-  const hit = findCardAt(game, x, y);
-  if (!hit || !game.canPick(hit[0], hit[1])) return;
-  const [src, idx] = hit;
-  const dst = game.autoDest(src, game.table[src][idx].rank);
-  if (dst === null) {
-    game.setMsg("No valid destination.");
-    return;
-  }
-  game.move(src, idx, dst);
-}
-
-// ------------------------------------------------------------ rendering
-const BG = "#1c543a", GOLD = "#ffcd46", WHITE = "#f5f5f5";
-
-function fmtTime(ms) {
-  const s = Math.floor(ms / 1000);
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-}
-
-function text(str, x, y, size, color, align = "left", baseline = "top") {
-  ctx.font = `${Math.round(size)}px sans-serif`;
-  ctx.fillStyle = color;
-  ctx.textAlign = align;
-  ctx.textBaseline = baseline;
-  ctx.fillText(str, x, y);
-}
-
-function textW(str, size) {
-  ctx.font = `${Math.round(size)}px sans-serif`;
-  return ctx.measureText(str).width;
-}
-
-function slot(x, y, w, h, fillA, lineA) {
-  const r = px(7);
-  roundRect(ctx, x, y, w, h, r);
-  ctx.fillStyle = `rgba(255,255,255,${fillA / 255})`;
-  ctx.fill();
-  ctx.strokeStyle = `rgba(255,255,255,${lineA / 255})`;
-  ctx.lineWidth = 2;
-  ctx.stroke();
-}
-
-function drawCard(card, x, y) {
-  blit(card.faceUp ? faceImgs[card.rank] : backImg, x, y, CARD_W, CARD_H);
-}
-
-function button(b, labelStr) {
-  const r = px(6);
-  roundRect(ctx, b.x, b.y, b.w, b.h, r);
-  ctx.fillStyle = "#0e3626";
-  ctx.fill();
-  ctx.strokeStyle = WHITE;
-  ctx.lineWidth = 1;
-  ctx.stroke();
-  // grow the label with the window but shrink it back so it always fits
-  // inside the fixed-size button (also when maximized)
-  let size = Math.max(12, Math.round(22 * SCALE));
-  size = Math.min(size, b.h - 8);
-  const maxW = b.w - 10;
-  while (size > 9 && textW(labelStr, size) > maxW) size -= 1;
-  text(labelStr, b.x + b.w / 2, b.y + b.h / 2, size, WHITE, "center", "middle");
-}
-
-function draw(game, drag) {
-  const now = performance.now();
-  anims = anims.filter(a => now < a.t0 + a.dur);
-  ctx.fillStyle = BG;
-  ctx.fillRect(0, 0, WIDTH, HEIGHT);
-
-  // top bar
-  text("Spider Solitaire  (one suit)", MARGIN, px(16),
-       Math.max(16, 34 * SCALE), WHITE);
-  const info = `Score ${game.score}     Moves ${game.moves}     ` +
-               `Sets ${game.completed}/8     Time ${fmtTime(game.elapsedMs())}`;
-  text(info, WIDTH / 2, px(26), Math.max(12, 22 * SCALE), WHITE, "center");
-  button(NEW_BTN, "New game (N)");
-  button(UNDO_BTN, "Move back (U)");
-
-  // empty column slots
-  for (let c = 0; c < 10; c++)
-    slot(COL_X[c], COL_TOP, CARD_W, SLOT_H, 28, 200);
-
-  // cards (dragged run hidden from its column; flying cards drawn later)
-  const flying = new Set(anims.map(a => a.card));
-  for (let c = 0; c < 10; c++) {
-    let cards = game.table[c];
-    if (drag !== null && c === drag.col) cards = cards.slice(0, drag.idx);
-    const ys = cardYs(cards);
-    cards.forEach((card, i) => {
-      if (flying.has(card)) return;
-      drawCard(card, COL_X[c], ys[i]);
-    });
-  }
-
-  // completed sets
-  text(`Completed: ${game.completed}/8`, SET_X0, SET_Y - px(22),
-       Math.max(12, 22 * SCALE), WHITE);
-  for (let k = 0; k < 8; k++) {
-    const x = SET_X0 + k * SET_GAP;
-    if (k < game.completed)
-      blit(kingImg, x, SET_Y, SET_W, SET_H);
-    else
-      slot(x, SET_Y, SET_W, SET_H, 0, 70);
-  }
-
-  // stock
-  if (game.stock.length) {
-    for (let k = 0; k < Math.min(Math.floor(game.stock.length / 10), 8); k++)
-      blit(backImg, STOCK_RECT.x + px(5) * k,
-           STOCK_RECT.y + px(2) * k, CARD_W, CARD_H);
-    const s = `${game.stock.length} cards - click it or press D`;
-    text(s, STOCK_RECT.x + CARD_W / 2, STOCK_RECT.y - px(22),
-         Math.max(12, 22 * SCALE), WHITE, "center");
-  }
-
-  // dragged run + hint on valid target column
-  if (drag !== null) {
-    const c = drag.col, i = drag.idx;
-    const topRank = game.table[c][i].rank;
-    const target = columnAt(drag.pos[0], drag.pos[1], true);
-    if (target !== null && target !== c && game.canDrop(target, topRank)) {
-      const tcol = game.table[target];
-      const bottom = !tcol.length ? COL_TOP + CARD_H
-                                  : cardYs(tcol).at(-1) + CARD_H;
-      roundRect(ctx, COL_X[target] - px(5), COL_TOP - px(8),
-                CARD_W + px(10), bottom - COL_TOP + px(16), 9);
-      ctx.strokeStyle = GOLD;
-      ctx.lineWidth = 3;
-      ctx.stroke();
-    }
-    const x = drag.pos[0] - drag.off[0], y = drag.pos[1] - drag.off[1];
-    game.table[c].slice(i).forEach((card, k) => drawCard(card, x, y + k * UP_STEP));
-  }
-
-  // animated cards (stock deals, sets flying to the ready slots)
-  for (const a of anims) {
-    let t = (now - a.t0) / a.dur;
-    if (t < 0) continue;
-    t = Math.min(t, 1);
-    const x = a.x0 + (a.x1 - a.x0) * t;
-    const y = a.y0 + (a.y1 - a.y0) * t;
-    if (a.shrink) {
-      const w = Math.round(CARD_W + (SET_W - CARD_W) * t);
-      const h = Math.round(CARD_H + (SET_H - CARD_H) * t);
-      blit(faceImgs[a.card.rank], x, y, w, h);
-    } else {
-      blit(faceImgs[a.card.rank], x, y, CARD_W, CARD_H);
-    }
-  }
-
-  // transient message
-  if (game.message && performance.now() < game.msgUntil)
-    text(game.message, WIDTH / 2, px(54), Math.max(12, 22 * SCALE),
-         "#ffe678", "center");
-
-  // win overlay
-  if (game.completed === 8) {
-    ctx.fillStyle = "rgba(0,0,0,0.59)";
-    ctx.fillRect(0, 0, WIDTH, HEIGHT);
-    text("You win!", WIDTH / 2, HEIGHT / 2 - px(150),
-         Math.max(34, 76 * SCALE), WHITE, "center", "middle");
-    text(`Score ${game.score}    Moves ${game.moves}    ` +
-         `Time ${fmtTime(game.elapsedMs())}    -    press N for a new game`,
-         WIDTH / 2, HEIGHT / 2 + px(40), Math.max(12, 22 * SCALE),
-         WHITE, "center", "middle");
-  }
-}
-
-// ------------------------------------------------------------ window sizing
-function onResize() {
-  WIDTH = Math.max(MIN_W, window.innerWidth);
-  HEIGHT = Math.max(MIN_H, window.innerHeight);
-  computeLayout();
-  const dpr = window.devicePixelRatio || 1;
-  canvas.style.width = WIDTH + "px";
-  canvas.style.height = HEIGHT + "px";
-  canvas.width = Math.round(WIDTH * dpr);
-  canvas.height = Math.round(HEIGHT * dpr);
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-}
-
-// ------------------------------------------------------------ main
-computeLayout();
-onResize();
-const game = new Game();
-game.newGame();
-let lastClick = [0, 0, 0];
-let drag = null;
-
-window.addEventListener("resize", onResize);
-
-canvas.addEventListener("mousedown", e => {
-  if (e.button === 2) return;
-  const x = e.clientX, y = e.clientY;
-  const now = performance.now();
-  const dbl = now - lastClick[2] < 350 &&
-              Math.abs(x - lastClick[0]) < 8 && Math.abs(y - lastClick[1]) < 8;
-  lastClick = [x, y, now];
-  if (collide(STOCK_RECT, x, y)) { game.dealStock(); drag = null; }
-  else if (collide(NEW_BTN, x, y)) { game.newGame(); drag = null; }
-  else if (collide(UNDO_BTN, x, y)) { game.undo(); drag = null; }
-  else if (dbl) { handleDoubleClick(game, x, y); drag = null; }
-  else drag = startDrag(game, x, y);
-});
-
-window.addEventListener("mousemove", e => {
-  if (drag !== null) drag.pos = [e.clientX, e.clientY];
-});
-
-window.addEventListener("mouseup", e => {
-  if (e.button === 2) return;
-  if (drag !== null) { dropDrag(game, drag, e.clientX, e.clientY); drag = null; }
-});
-
-canvas.addEventListener("contextmenu", e => {
-  e.preventDefault();
-  drag = null;
-});
-
-window.addEventListener("keydown", e => {
-  if (e.key === "n" || e.key === "N") { game.newGame(); drag = null; }
-  else if (e.key === "u" || e.key === "U") { game.undo(); drag = null; }
-  else if (e.key === "d" || e.key === "D") game.dealStock();
-});
-
-loadCardImages().then(() => {
-  (function frame() {
-    draw(game, drag);
-    requestAnimationFrame(frame);
-  })();
-});
-</script>
-</body>
-</html>
+<header>
+<img src="cards/spider-mark.svg" alt=""><h1>Spider Solitaire</h1>
+<button id="mode" data-action="new"></button>
+<div class="space"></div>
+<button data-icon="sound" id="sound" title="Sound"></button>
+<button data-icon="expand" id="expand" title="Fullscreen"></button>
+<button data-icon="settings" id="settings" title="Settings"></button>
+<button class="gold" data-action="new" data-icon="plus">New Game</button>
+</header>
+<main>
+<section class="stats">
+<div data-icon="trophy"><small>Score</small><strong id="score"></strong></div>
+<div data-icon="moves"><small>Moves</small><strong id="moves"></strong></div>
+<div data-icon="clock"><small>Time</small><strong id="time"></strong></div>
+<div class="space"></div>
+<div id="sets" title="Completed suits"></div>
+</section>
+<section id="guide" hidden>
+<span id="instruction" role="status"></span>
+<button id="step" class="gold">Next move</button>
+<button id="watch">Play all</button>
+<button id="exitGuide">Exit</button>
+</section>
+<div id="board" aria-label="Tableau"></div>
+<footer>
+<button id="deal" title="Deal a row (D)"><span id="pile"></span><span>Deal</span></button>
+<nav>
+<button id="undo" data-icon="undo" title="Undo (U)">Undo</button>
+<button id="hint" data-icon="hint" title="Hint (H)">Hint</button>
+<button id="solve" title="Solve from here (S)" aria-pressed="false">Solve</button>
+<button id="redo" data-icon="redo" title="Redo (R)">Redo</button>
+</nav>
+<button id="restart" data-icon="restart" title="Restart this deal"></button>
+</footer>
+</main>
+<div id="credit">
+  <span class="byline">BUILT WITH</span>
+  ChatGPT <span class="version">6.3</span>
+</div>
+<div id="toast" role="status"></div>
+<dialog id="panel">
+<button id="close" title="Close" data-icon="close"></button>
+<form id="new" hidden>
+<h2>New game</h2>
+<p>Choose your difficulty</p>
+<div class="modes">
+<label><input name="suits" type="radio" value="1"><span>♠</span>1 Suit<small>Easy</small></label>
+<label><input name="suits" type="radio" value="2"><span>♠<b>♥</b></span>2 Suits<small>Medium</small></label>
+<label><input name="suits" type="radio" value="4"><span>♠<b>♥</b>♣<b>♦</b></span>4 Suits<small>Hard</small></label>
+</div>
+<label>Deal<select id="kind"><option>Random</option><option>Daily challenge</option><option>Enter seed</option></select></label>
+<input id="seed" aria-label="Seed" type="number" min="0" max="4294967295" placeholder="Seed number" hidden>
+<button class="gold">Start game</button>
+</form>
+<section id="prefs" hidden>
+<h2>Settings</h2>
+<label>Table<select id="felt"><option value="green">Emerald</option><option value="blue">Midnight</option><option value="wine">Burgundy</option></select></label>
+<label>Card backs<span class="back" id="preview"></span><select id="back"><option value="celestial">Celestial</option><option value="lotus">Jade lotus</option><option value="sunrise">Sunrise</option><option value="navy">Sapphire</option><option value="red">Ruby</option><option value="black">Onyx</option></select></label>
+<label>Large ranks<input type="checkbox" id="large"></label>
+<label>Animations<input type="checkbox" id="animate"></label>
+<label>Highlight legal drops<input type="checkbox" id="targets"></label>
+<label>Single tap auto-move<input type="checkbox" id="auto"></label>
+<button id="help">How to play</button>
+<button id="export">Download game record</button>
+<label>Keep game records on this device<input type="checkbox" id="record"></label>
+<button id="archive">Download saved games</button>
+</section>
+<section id="rules" hidden>
+<h2>How to play</h2>
+<p>Build eight same-suit runs from King down to Ace. Each complete run clears automatically and earns 100 points. Each move costs one point.</p>
+<p>Drag one card or a descending run of one suit onto any card one rank higher, or into an empty column. You can also tap the source and destination, or double-click to move automatically.</p>
+<p>Fill all columns before dealing another row. Deals and undos are free.</p>
+<p>Solve plays from the current position using visible cards. Press S to start or stop. If it gets stuck, you can continue by hand or undo moves.</p>
+<p>N new game · U undo · R redo · D deal · H hint · Esc or right-click cancels a drag.</p>
+<p>Card faces by Chris Aguilar, Vector Playing Cards 3.2 · <a href="cards/LICENSE">LGPL-3.0</a></p>
+</section>
+<section id="again" hidden><h2>Restart this deal?</h2><p>Your moves and timer will reset.</p><button class="gold" id="reset">Restart</button></section>
+<section id="finish" hidden>
+<h2>Finish automatically?</h2>
+<p id="finishInfo"></p>
+<button class="gold" id="autoFinish">Finish game</button>
+<button id="keepPlaying">Cancel</button>
+</section>
+<section id="analysis" hidden>
+<h2 id="analysisTitle" tabindex="-1"></h2>
+<div id="searchStats" hidden>
+<div><span id="gamesLabel"></span><b id="gamesTried"></b></div>
+<div>Positions checked<b id="positionsChecked"></b></div>
+</div>
+<p id="analysisText" role="status"></p>
+<button class="gold" id="searchHere">Search this position</button>
+<button id="searchStart">Search from the start</button>
+<button class="gold" id="teach" hidden>Show me how</button>
+<button id="dismissSearch">Cancel</button>
+</section>
+<section id="won" hidden><h2>Game won!</h2><p id="result"></p><button class="gold" data-action="new">New Game</button></section>
+</dialog>
+<script src="spider-game.js"></script>
+<script src="spider-solver.js"></script>
+<script src="spider-ui.js"></script>
+</body></html>

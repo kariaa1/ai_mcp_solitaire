@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 180 246" preserveAspectRatio="none">
+ <defs>
+  <pattern id="tile" width="36" height="36" patternUnits="userSpaceOnUse">
+   <path d="M0 18Q18 18 18 0Q18 18 36 18Q18 18 18 36Q18 18 0 18" fill="#13615e" stroke="#50a694"/>
+   <circle cx="18" cy="18" r="2" fill="#f3bf80"/>
+  </pattern>
+  <g id="fan" stroke="#f8d592" stroke-width="2">
+   <path d="M7 7H173V60Q130 59 90 91Q50 59 7 60Z" fill="#063438"/>
+   <path d="M7 12Q48 12 90 78Q132 12 173 12M7 52Q44 52 90 78Q136 52 173 52" fill="#208078"/>
+   <path d="M90 69Q54 59 45 21Q82 22 90 69Q98 22 135 21Q126 59 90 69" fill="#7dc7a8"/>
+   <path d="M90 66Q63 37 90 10Q117 37 90 66" fill="#f2bc86"/>
+   <path d="M90 59Q78 38 90 25Q102 38 90 59" fill="#ab4752" stroke="none"/>
+  </g>
+  <g id="petal" stroke="#ffe0a1" stroke-width="1.6">
+   <path d="M0 0Q-31-23 0-57Q31-23 0 0" fill="#17877a"/>
+   <path d="M0 0Q-18-20 0-40Q18-20 0 0" fill="#f1967f"/>
+  </g>
+  <g id="pair"><use xlink:href="#petal"/><use xlink:href="#petal" transform="rotate(180)"/></g>
+ </defs>
+ <rect width="180" height="246" fill="#063438"/><rect width="180" height="246" fill="url(#tile)"/>
+ <use xlink:href="#fan"/><use xlink:href="#fan" transform="rotate(180 90 123)"/>
+ <rect x="6" y="6" width="168" height="234" rx="5" fill="none" stroke="#ffdfa1" stroke-width="3"/>
+ <g transform="translate(90 123)">
+  <circle r="63" stroke="#ffdf92" stroke-width="3" fill="#032f34"/>
+  <use xlink:href="#pair"/><use xlink:href="#pair" transform="rotate(90)"/>
+  <use xlink:href="#pair" transform="rotate(45)"/><use xlink:href="#pair" transform="rotate(135)"/>
+  <circle r="12" fill="#a83449" stroke="#ffdf92" stroke-width="4"/><circle r="5" fill="#ffdf92"/>
+ </g>
+</svg>

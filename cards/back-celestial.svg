@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 180 246" preserveAspectRatio="none">
+ <defs>
+  <radialGradient id="sky"><stop stop-color="#47418c"/><stop offset="1" stop-color="#101536"/></radialGradient>
+  <path id="star" d="M0-9 2-2 7 0 2 2 0 9-2 2-7 0-2-2Z"/>
+  <pattern id="stars" width="36" height="36" patternUnits="userSpaceOnUse" fill="#c5bfff">
+   <circle cx="7" cy="24" r="1.2"/><circle cx="28" cy="31" r=".7"/><use xlink:href="#star" transform="translate(22 9) scale(.43)"/>
+  </pattern>
+  <g id="crown" stroke="#fdd892" fill="none" stroke-width="1.6">
+   <path d="M7 64Q42 9 90 40Q138 9 173 64M7 52Q42 1 90 35Q138 1 173 52"/>
+   <path d="M40 7Q7 7 7 40M140 7Q173 7 173 40"/>
+   <use xlink:href="#star" x="90" y="21" fill="#ffe5ab"/>
+   <use xlink:href="#star" x="90" y="50" fill="#ffe5ab"/>
+  </g>
+  <g id="rays" stroke="#f6c278" stroke-width="2">
+   <path d="M0-48V-65M0 48V65M48 0H65M-48 0H-65"/>
+   <path transform="rotate(7.5)" d="M0-48V-56M0 48V56M48 0H56M-48 0H-56"/>
+  </g>
+ </defs>
+ <rect width="180" height="246" fill="url(#sky)"/>
+ <rect width="180" height="246" fill="url(#stars)"/>
+ <rect x="6" y="6" width="168" height="234" rx="8" fill="none" stroke="#f9d597" stroke-width="2"/>
+ <use xlink:href="#crown"/><use xlink:href="#crown" transform="rotate(180 90 123)"/>
+ <g transform="translate(90 123)">
+  <use xlink:href="#rays"/><use xlink:href="#rays" transform="rotate(15)"/><use xlink:href="#rays" transform="rotate(30)"/>
+  <use xlink:href="#rays" transform="rotate(45)"/><use xlink:href="#rays" transform="rotate(60)"/><use xlink:href="#rays" transform="rotate(75)"/>
+  <circle r="44" fill="#171940" stroke="#ffe0a6" stroke-width="2"/>
+  <path d="M-5-34A34 34 0 1 0 33 9A29 29 0 0 1-5-34" fill="#ffe1a3"/>
+  <use xlink:href="#star" transform="translate(11 -10) scale(1.7)" fill="#fff3cd"/>
+ </g>
+</svg>
