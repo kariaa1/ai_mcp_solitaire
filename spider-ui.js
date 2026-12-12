@@ -460,7 +460,7 @@ function cancel(){
   clearSelection();
 }
 function clearSelection(){
-  if(drag)for(const el of drag.cards){el.style.transform="";el.classList.remove("lift");el.style.removeProperty("--glint")}
+  if(drag)drag.cards.forEach(resetPose)
   drag=selection=hint=null;
   highlight();
 }
@@ -482,6 +482,50 @@ function column(x,y){
   const index=Math.floor((localX+gap/2)*board.childElementCount/(board.clientWidth+gap));
   return Math.max(0,Math.min(index,board.childElementCount-1));
 }
+function resetPose(el){
+  for(const a of el.getAnimations())if(a.id==="pose")a.cancel();
+  el.classList.remove("lift","landing");
+  for(const key of ["translate","--rise","--roll","--glint","--light-y"])el.style.removeProperty(key);
+}
+function liftCards(){
+  const side=drag.src<5?-1:1;
+  for(const el of drag.cards){
+    resetPose(el);
+    el.classList.add("lift");
+    el.style.setProperty("--rise",1);
+    el.style.setProperty("--roll",side);
+    if(config.animate)el.animate([
+      {"--rise":.45,"--roll":side*.4},{"--rise":1,"--roll":side}
+    ],{id:"pose",duration:130,easing:"ease-out"});
+  }
+}
+// Record unprojected positions before a move replaces the board elements.
+function dropCards(){
+  const {cards,tx,ty}=drag;
+  const poses=config.animate?cards.map(el=>{
+    const style=getComputedStyle(el);
+    return {id:el.id,x:el.parentNode.offsetLeft+tx,y:el.offsetTop+ty,
+      rise:+style.getPropertyValue("--rise"),roll:+style.getPropertyValue("--roll"),
+      glint:style.getPropertyValue("--glint"),lightY:style.getPropertyValue("--light-y")};
+  }):[];
+  cards.forEach(resetPose);
+  drag=null;
+  return poses;
+}
+function landCards(poses){
+  for(const {id,x,y,rise,roll,glint,lightY} of poses){
+    const el=$(id);
+    if(!el)continue; // Completed runs have their own flight to the foundation.
+    const dx=x-el.parentNode.offsetLeft,dy=y-el.offsetTop;
+    el.classList.add("landing");
+    const a=el.animate([
+      {translate:dx+"px "+dy+"px","--rise":rise,"--roll":roll,"--glint":glint,"--light-y":lightY},
+      {offset:.68,"--rise":.36,"--roll":-.36*Math.sign(roll)},
+      {translate:"0px 0px","--rise":0,"--roll":0}
+    ],{id:"pose",duration:220,easing:"cubic-bezier(.25,.55,.42,1)"});
+    a.onfinish=()=>el.classList.remove("landing");
+  }
+}
 board.onpointerdown=e=>{
   if(e.button!==0||drag)return;
   const col=e.target.closest(".col");
@@ -496,32 +540,41 @@ board.onpointerdown=e=>{
   const cards=[...col.children].slice(+el.dataset.index);
   if(cards.length>game.run(src)){message("Move a descending run of one suit");return}
   selection={src,count:cards.length};
-  drag={...selection,cards,origin:tablePoint(e.clientX,e.clientY),id:e.pointerId,x:e.clientX,y:e.clientY,dx:0,dy:0};
+  drag={...selection,cards,origin:tablePoint(e.clientX,e.clientY),id:e.pointerId,x:e.clientX,y:e.clientY,dx:0,dy:0,tx:0,ty:0};
   board.setPointerCapture(e.pointerId);
+  liftCards();
   highlight();
 };
 board.onpointermove=e=>{
   if(drag?.id!==e.pointerId)return;
   drag.dx=e.clientX-drag.x;drag.dy=e.clientY-drag.y;
   if(!drag.moving&&Math.hypot(drag.dx,drag.dy)<5)return;
-  drag.moving=true;
-  const point=tablePoint(e.clientX,e.clientY);
-  for(const el of drag.cards){
-    el.classList.add("lift");
-    if(config.lighting)el.style.setProperty("--glint",100*e.clientX/innerWidth+"%");
-    el.style.transform=`translate(${point.x-drag.origin.x}px,${point.y-drag.origin.y}px)`;
+  if(!drag.moving){
+    drag.moving=true;
+    lastTap=null;
+    highlight();
   }
-  highlight();
+  const point=tablePoint(e.clientX,e.clientY);
+  drag.tx=point.x-drag.origin.x;
+  drag.ty=point.y-drag.origin.y;
+  for(const el of drag.cards){
+    el.style.translate=drag.tx+"px "+drag.ty+"px";
+    if(config.lighting){
+      el.style.setProperty("--glint",Math.min(96,Math.max(4,20+drag.src*60/9+60*drag.tx/innerWidth))+"%");
+      el.style.setProperty("--light-y",Math.min(95,Math.max(32,50+80*drag.ty/innerHeight))+"%");
+    }
+  }
 };
 function release(){
   const {src,count,x,y,dx,dy,moving}=drag;
+  const poses=dropCards();
   if(moving){
     const dst=column(x+dx,y+dy);
     if(game.legal(src,dst,count))change("move",src,dst,count);
     else cancel();
+    landCards(poses);
     return;
   }
-  drag=null;
   const t=performance.now();
   if(config.auto||(lastTap&&t-lastTap.t<350&&Math.hypot(x-lastTap.x,y-lastTap.y)<=8)){
     const dst=game.destinations(src,count)[0];
@@ -529,6 +582,7 @@ function release(){
     else cancel();
     lastTap=null;
   }else lastTap={x,y,t};
+  landCards(poses);
 }
 let blurred=false;
 window.onblur=()=>blurred=true;
