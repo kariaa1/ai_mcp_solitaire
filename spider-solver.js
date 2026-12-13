@@ -2,6 +2,15 @@
 // Search only visible information. Each character holds suit * 16 + rank,
 // with zero for a hidden card. Search stops at reveals and deals.
 class SpiderSolver {
+  constructor(budget=Infinity){
+    this.budget=budget;
+    this.positions=0;
+  }
+
+  moveKey(src,dst,count){
+    return (src*10+dst)*16+count; // zero is reserved for a deal
+  }
+
   column(cards){
     let run=0,score=0;
     for(let i=0;i<cards.length;i++){
@@ -18,12 +27,19 @@ class SpiderSolver {
     return {cards,run,score:cards.length?score:42,top:cards.charCodeAt(cards.length-1)};
   }
 
-  // Empty slots are interchangeable until the next deal.
-  key(cols){
-    return cols.map(c=>c.cards).sort().join("|");
+  columns(state){
+    return state.cols.map(col=>this.column(String.fromCharCode(...col.map(c=>c.up?16*c.s+c.r:0))));
   }
 
-  *expand(node,canClear,seen,visited){
+  // For tactical moves ignore permutations of exposed piles. However,
+  // identical-looking hidden piles can reveal different cards.
+  key(cols,stock){
+    const keys=cols.map((c,i)=>c.cards.startsWith("\0")?i+":"+c.cards:c.cards);
+    keys.sort();
+    return stock+"|"+keys.join("|");
+  }
+
+  *expand(node,canClear,seen,visited,stock,tried){
     const {cols,path,score}=node;
     const empty=cols.findIndex(c=>!c.cards);
     for(const [src,a] of cols.entries()){
@@ -35,6 +51,7 @@ class SpiderSolver {
         if(first<1)continue;
         for(let count=first;count<=last;count++){
           if(!b.cards&&count===a.cards.length)continue;
+          if(!path.length&&tried.has(this.moveKey(src,dst,count)))continue;
           let left=this.column(a.cards.slice(0,-count));
           let right=this.column(b.cards+a.cards.slice(-count));
           const clear=right.run===13||left.run===13;
@@ -46,8 +63,10 @@ class SpiderSolver {
           const next=cols.slice();
           next[src]=left;
           next[dst]=right;
-          const key=this.key(next);
+          const key=this.key(next,stock);
           if(seen.has(key)||visited.has(key))continue;
+          if(this.positions>=this.budget)return;
+          this.positions++;
           seen.add(key);
           const reveal=left.top===0||right.top===0;
           const gain=left.score+right.score-a.score-b.score;
@@ -58,21 +77,23 @@ class SpiderSolver {
     }
   }
 
-  *plan(state,visited){
-    const cols=state.cols.map(col=>this.column(String.fromCharCode(...col.map(c=>c.up?16*c.s+c.r:0))));
-    const key=this.key(cols);
-    visited.add(key);
+  *plan(state,visited,tried=new Set(),cols=this.columns(state)){
     const stock=state.stock.length;
+    const key=this.key(cols,stock);
+    visited.add(key);
     // A deal needs ten occupied columns even after removing a suit.
     const canClear=!stock||cols.reduce((n,c)=>n+c.cards.length,0)>=13+10;
     const seen=new Set([key]);
+    let choices=[];
     let beam=[{cols,path:[],score:0}];
     // Take productive moves quickly. Search deeper when stock runs out,
     // allowing temporary splits to uncover a card or finish a suit.
     for(let depth=1;beam.length&&depth<=(stock?5:32);depth++){
       const layer=[];
-      for(const node of beam)for(const child of this.expand(node,canClear,seen,visited))layer.push(child);
+      for(const node of beam)for(const child of this.expand(node,canClear,seen,visited,stock,tried))layer.push(child);
+      if(this.positions>=this.budget)return [];
       layer.sort((a,b)=>b.score-a.score);
+      if(depth===1)choices=layer;
       const best=layer[0];
       if(!best)break;
       if(best.clear||best.reveal||best.score>=15+depth*2)return best.path;
@@ -82,18 +103,21 @@ class SpiderSolver {
       yield null; // let the browser process input during longer searches
     }
     if(!stock)return [];
-    // Commit to the deal so the next search cannot immediately undo a fill.
+    // Commit to filling the holes and dealing. Replanning between fills
+    // would tend to recreate the empty column for its score bonus.
     const path=[];
     for(const [dst,hole] of cols.entries()){
       if(hole.cards)continue;
       let src=-1;
       cols.forEach((c,i)=>{
+        if(!path.length&&tried.has(this.moveKey(i,dst,1)))return;
         if(c.cards.length>1&&(src<0||c.run<cols[src].run))src=i;
       });
-      if(src<0)return [];
+      if(src<0)return choices[0]?.path??[];
       path.push({src,dst,count:1});
       cols[src]=this.column(cols[src].cards.slice(0,-1));
     }
+    if(!path.length&&tried.has(0))return choices[0]?.path??[];
     return [...path,{deal:true}];
   }
 
@@ -101,17 +125,26 @@ class SpiderSolver {
   // yield gives the UI an opportunity to abandon a stale search.
   *winningLine(state){
     if(state.end||state.stock.length||state.cols.some(col=>col.some(c=>!c.up)))return null;
+    return yield* this.trialLine(state);
+  }
+
+  *trialLine(state,limit){
     const trial=Object.create(Spider.prototype);
     trial.state=structuredClone(state);
-    // Solving may undo, so the trial keeps a working history (no recording).
+    // The trial needs its own undo history and event log.
     trial.history=[];trial.future=[];trial.log=[];
-    trial.save=Spider.prototype.save;
+
     const line=[];
-    for(const action of this.play(trial)){
+    for(const action of this.play(trial,limit)){
       if(action){
-        if(action.undo)trial.undo();
-        else trial.move(action.src,action.dst,action.count);
-        line.push(action);
+        if(action.undo){
+          trial.undo();
+          line.pop();
+        }else{
+          if(action.deal)trial.deal();
+          else trial.move(action.src,action.dst,action.count);
+          line.push(action);
+        }
       }
       yield;
     }
@@ -119,31 +152,36 @@ class SpiderSolver {
   }
 
   // The caller applies each action through the normal game API before resuming.
-  // Undo is allowed while solving: each planned segment is a checkpoint, and a
-  // dead end undoes the last segment so the planner retries from there. Dead-end
-  // positions stay in visited, so a retry takes a different continuation.
-  *play(game){
+  // Keep the choices tried at each position, including deals and flips whose
+  // outcomes cannot be predicted from visible cards. Never undo player moves.
+  *play(game,limit=1200){
     const visited=new Set();
-    const stack=[];
-    let steps=0;
-    while(!game.state.end){
-      if(++steps>1200)return;
-      const path=yield* this.plan(game.state,visited);
+    const start=game.history.length;
+    const attempts=new Map();
+    let path=[];
+    for(let steps=0;steps<limit&&!game.state.end;steps++){
+      // Keep column order here because a deal lands on specific piles.
+      const cols=this.columns(game.state);
+      const stock=game.state.stock.length;
+      const position=stock+"|"+cols.map(c=>c.cards).join("|");
+      if(!attempts.has(position))attempts.set(position,new Set());
+      const tried=attempts.get(position);
+      // Two different sequences of fills can reach the same deal.
+      const next=path[0];
+      if(next&&tried.has(next.deal?0:this.moveKey(next.src,next.dst,next.count)))path=[];
+      if(!path.length)path=yield* this.plan(game.state,visited,tried,cols);
+      else visited.add(this.key(cols,stock));
+      if(this.positions>=this.budget)return;
       if(!path.length){
-        if(!stack.length)return;
-        const prev=stack.pop();
-        for(let i=prev.length;i-->0;)yield {undo:true};
+        if(game.history.length<=start)return;
+        yield {undo:true};
         continue;
       }
+      const action=path.shift();
+      tried.add(action.deal?0:this.moveKey(action.src,action.dst,action.count));
       const completed=game.state.sets.length;
-      const executed=[];
-      for(const action of path){
-        yield action;
-        executed.push(action);
-        // A fill can expose a buried suit and change the remaining holes.
-        if(game.state.sets.length!==completed)break;
-      }
-      stack.push(executed);
+      yield action;
+      if(game.state.sets.length!==completed)path=[];
     }
   }
 }
@@ -215,6 +253,18 @@ class SpiderAnalysis {
   *search(state,limit=1_000_000){
     let total=0;
     const games=new Set();
+    // Try the live strategy first. Its verified line omits undone branches
+    // so the guide can replay it using just moves and deals.
+    const solver=new SpiderSolver(Math.min(limit,100000));
+    const trial=solver.trialLine(state,300);
+    let result=trial.next();
+    while(!result.done){
+      yield {count:solver.positions,games:0};
+      result=trial.next();
+    }
+    total=solver.positions;
+    if(result.value)return {status:"won",line:result.value,count:total,games:1};
+    if(total>=limit)return {status:"limit",count:total,games:0};
     // Keep the quick passes first. Bound memory by releasing each frontier
     // before trying a new preference for short paths versus long runs.
     const penalties=[18,24,4,12,28,8,21,0,15,32,6,26,10,20,2,30,14,23,36,16,5,27];

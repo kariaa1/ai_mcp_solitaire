@@ -392,22 +392,14 @@ function start(seed,mode=game.mode){
   saveRecord();
   panel.close();lastTap=null;hintIndex=0;message("");render();
 }
-// "Deal only solvable games": ask the solver to prove a deal winnable before
-// handing it over. Mode 1 deals pass about 83% within 200,000 positions (under
-// a second each), so allow six short attempts. Mode 2 needs the full 1,000,000
-// position budget and passes about half, so allow fewer, longer attempts.
-// Mode 4 skips verification: the solver never proves a four-suit deal winnable,
-// which would only stall dealing. Random deals re-roll until one is proven;
-// daily and entered seeds keep their seed and deal unproved if not proven.
-const solvablePolicy={1:{budget:200000,attempts:6},2:{budget:1000000,attempts:4}};
+// Bound the wait for random deals. Daily and numbered games keep their seed.
+const maxDealAttempts=10;
+const verificationBudget={1:200000,2:1000000,4:200000};
 let verifyJob=null;
 function newDeal(seed,mode,roll){
   if(!config.solvable)return start(seed,mode);
-  if(mode===4){
-    start(seed,mode);
-    return message("Four-suit deals skip the proof — the solver cannot prove them winnable");
-  }
-  const {budget,attempts}=solvablePolicy[mode];
+  const budget=verificationBudget[mode];
+  const attempts=roll?maxDealAttempts:1;
   verifyJob={seed,mode,roll,budget,max:attempts,left:attempts};
   verifyStep();
 }
@@ -469,8 +461,7 @@ function checkFinish(){
       if(done){
         if(!line)return;
         finishOffered=true;
-        const steps=line.filter(a=>!a.undo);
-        $("finishInfo").textContent="You can win in "+steps.length+(steps.length===1?" move.":" moves.")+
+        $("finishInfo").textContent="You can win in "+line.length+(line.length===1?" move.":" moves.")+
           " Finish now or cancel to keep playing yourself.";
         $("autoFinish").onclick=()=>{
           panel.close();
@@ -517,6 +508,7 @@ function runSolver(steps){
     const before=game.state.sets.length;
     const result=move.deal?perform("deal"):move.undo?perform("undo"):perform("move",move.src,move.dst,move.count);
     if(result.won)return;
+    if(move.undo)message("Undo · Trying another move");
     const flying=move.deal||result.completed>before;
     solverTimer=setTimeout(next,config.animate&&!move.undo?(flying?1150:260):55);
   }
