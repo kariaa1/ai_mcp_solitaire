@@ -169,10 +169,10 @@ body[data-back=sunrise]{--art:url(cards/back-sunrise.svg)}
 #celebration{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:21;perspective:900px}
 #celebration .card{top:0;left:0;width:min(14vw,12vh,126px);container-type:inline-size;transform:translateY(110vh);box-shadow:0 6px 15px #00191466}
 body:has(#celebration) dialog::backdrop{background:#02130f38;backdrop-filter:none}
-#searchStats{margin-top:16px;background:#0002;border-radius:10px;padding:12px 14px}
-#searchStats div{display:flex;justify-content:space-between;align-items:baseline;gap:12px;font-size:14px}
-#searchStats div+div{margin-top:6px}
-#searchStats b{font-size:17px;font-variant-numeric:tabular-nums;color:var(--accent)}
+#searchStats,#verifyStats{margin-top:16px;background:#0002;border-radius:10px;padding:12px 14px}
+#searchStats div,#verifyStats div{display:flex;justify-content:space-between;align-items:baseline;gap:12px;font-size:14px}
+#searchStats div+div,#verifyStats div+div{margin-top:6px}
+#searchStats b,#verifyStats b{font-size:17px;font-variant-numeric:tabular-nums;color:var(--accent)}
 body[data-light=true] .inset{
   background-image:var(--felt-light,none),radial-gradient(ellipse at 50% 32%,var(--light),var(--dark) 94%);
   background-size:100% 100%;
@@ -327,6 +327,7 @@ body[data-light=true] .inset{
 <label>Animations<input type="checkbox" id="animate"></label>
 <label>Highlight legal drops<input type="checkbox" id="targets"></label>
 <label>Single tap auto-move<input type="checkbox" id="auto"></label>
+<label>Deal only solvable games<input type="checkbox" id="solvable"></label>
 <button id="help">How to play</button>
 <button id="export">Download game record</button>
 <label>Keep game records on this device<input type="checkbox" id="record"></label>
@@ -359,6 +360,15 @@ body[data-light=true] .inset{
 <button id="searchStart">Search from the start</button>
 <button class="gold" id="teach" hidden>Show me how</button>
 <button id="dismissSearch">Cancel</button>
+</section>
+<section id="verify" hidden>
+<h2 id="verifyTitle" tabindex="-1"></h2>
+<div id="verifyStats">
+<div><span>Deal attempt</span><b id="verifyAttempt"></b></div>
+<div>Positions checked<b id="verifyPositions"></b></div>
+</div>
+<p id="verifyText" role="status"></p>
+<button id="verifyGiveUp">Deal without proof</button>
 </section>
 <section id="won" hidden><h2>Game won!</h2><p id="result"></p><button class="gold" data-action="new">New Game</button></section>
 </dialog>

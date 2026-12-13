@@ -5,6 +5,7 @@ Open [spider.html](spider.html) in a browser to play offline. No installation or
 ## Features
 
 - One, two, or four suits with random, daily, or numbered deals
+- Optional "Deal only solvable games" setting that proves each deal winnable before handing it over
 - Hints, undo, redo, and game record export
 - Angled walnut table with gold trim and optional ray-traced lighting
 - Custom card backs, table colors, sounds, and animations

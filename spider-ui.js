@@ -17,7 +17,7 @@ const icons={
 const icon=name=>`<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${icons[name]}"/></svg>`;
 document.querySelectorAll("[data-icon]").forEach(el=>el.insertAdjacentHTML("afterbegin",icon(el.dataset.icon)));
 const panel=$("panel"),board=$("board");
-let config={lighting:true,felt:"green",back:"celestial",large:false,animate:!matchMedia("(prefers-reduced-motion: reduce)").matches,targets:true,auto:false,sound:false,record:false};
+let config={lighting:true,felt:"green",back:"celestial",large:false,animate:!matchMedia("(prefers-reduced-motion: reduce)").matches,targets:true,auto:false,sound:false,solvable:false,record:false};
 try{Object.assign(config,JSON.parse(localStorage.spiderPrefs||"{}"))}catch{}
 let game=new Spider(),drag,selection,lastTap,hint,hintIndex=0,toastTimer,audio;
 function message(s){
@@ -241,7 +241,7 @@ function clearFlights(){
   document.querySelectorAll("body>.card").forEach(el=>el.remove());
 }
 let analysis=null,guide=null;
-panel.addEventListener("cancel",()=>{analysis=null});
+panel.addEventListener("cancel",()=>{analysis=null;giveUpDeal()});
 function offerSearch(){
   $("searchStats").hidden=true;
   $("analysisTitle").textContent="Solver stuck";
@@ -255,6 +255,7 @@ function offerSearch(){
 }
 function closePanel(){
   analysis=null;
+  giveUpDeal();
   panel.close();
 }
 $("dismissSearch").onclick=closePanel;
@@ -381,6 +382,7 @@ function perform(action,...args){
 function start(seed,mode=game.mode){
   requirePlayableBoard();
   analysis=null;
+  verifyJob=null;
   exitGuide();
   cancel();clearFlights();
   clearTimeout(finishTimer);
@@ -390,6 +392,70 @@ function start(seed,mode=game.mode){
   saveRecord();
   panel.close();lastTap=null;hintIndex=0;message("");render();
 }
+// "Deal only solvable games": ask the solver to prove a deal winnable before
+// handing it over. Mode 1 deals pass about 83% within 200,000 positions (under
+// a second each), so allow six short attempts. Mode 2 needs the full 1,000,000
+// position budget and passes about half, so allow fewer, longer attempts.
+// Mode 4 skips verification: the solver never proves a four-suit deal winnable,
+// which would only stall dealing. Random deals re-roll until one is proven;
+// daily and entered seeds keep their seed and deal unproved if not proven.
+const solvablePolicy={1:{budget:200000,attempts:6},2:{budget:1000000,attempts:4}};
+let verifyJob=null;
+function newDeal(seed,mode,roll){
+  if(!config.solvable)return start(seed,mode);
+  if(mode===4){
+    start(seed,mode);
+    return message("Four-suit deals skip the proof — the solver cannot prove them winnable");
+  }
+  const {budget,attempts}=solvablePolicy[mode];
+  verifyJob={seed,mode,roll,budget,max:attempts,left:attempts};
+  verifyStep();
+}
+function verifyStep(){
+  const job=verifyJob;
+  const search=new SpiderAnalysis().search(new Spider(job.seed,job.mode).state,job.budget);
+  $("verifyTitle").textContent="Proving deal #"+job.seed;
+  $("verifyText").textContent="Asking the solver to prove this deal can be won on a private copy of the board. Your game stays unchanged."+
+    (job.roll&&job.max>1?" Deal "+(job.max-job.left+1)+" of "+job.max+".":"");
+  $("verifyAttempt").textContent=(job.max-job.left+1)+(job.roll?" / "+job.max:"");
+  $("verifyPositions").textContent="0";
+  show("verify");
+  // A held Enter key must not activate the dialog's only button.
+  $("verifyTitle").focus();
+  function advance(){
+    if(verifyJob!==job||!panel.open||$("verify").hidden)return;
+    const deadline=performance.now()+10;
+    let step;
+    do{step=search.next()}while(!step.done&&performance.now()<deadline);
+    if(step.done){
+      if(step.value.status==="won"){
+        verifyJob=null;
+        start(job.seed,job.mode);
+        return message("Deal #"+job.seed+" proven solvable");
+      }
+      if(job.roll&&--job.left>0){
+        job.seed=randomSeed();
+        return verifyStep();
+      }
+      verifyJob=null;
+      start(job.seed,job.mode);
+      return message(job.roll?
+        "No provably solvable deal in "+job.max+" tries — dealing #"+job.seed+" unproved":
+        "Deal #"+job.seed+" could not be proved solvable — dealing it unproved");
+    }
+    $("verifyPositions").textContent=step.value.count.toLocaleString();
+    setTimeout(advance,0);
+  }
+  setTimeout(advance,0);
+}
+function giveUpDeal(){
+  if(!verifyJob)return;
+  const {seed,mode}=verifyJob;
+  verifyJob=null;
+  start(seed,mode);
+  message("Deal #"+seed+" dealt unproved");
+}
+$("verifyGiveUp").onclick=giveUpDeal;
 let solverTimer=null,finishTimer=null,finishOffered=false;
 function checkFinish(){
   clearTimeout(finishTimer);
@@ -673,7 +739,8 @@ document.querySelectorAll("[data-action=new]").forEach(b=>b.onclick=newDialog);
 $("new").onsubmit=e=>{
   e.preventDefault();
   const daily=Number(new Date().toISOString().slice(0,10).replaceAll("-",""));
-  start([randomSeed(),daily,+$("seed").value][$("kind").selectedIndex],+$("new").elements.suits.value);
+  const kind=$("kind").selectedIndex;
+  newDeal([randomSeed(),daily,+$("seed").value][kind],+$("new").elements.suits.value,kind===0);
 };
 $("deal").onclick=()=>{try{change("deal")}catch(e){message(e.message)}};
 $("undo").onclick=()=>change("undo");
