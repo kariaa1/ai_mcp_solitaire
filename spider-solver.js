@@ -103,11 +103,14 @@ class SpiderSolver {
     if(state.end||state.stock.length||state.cols.some(col=>col.some(c=>!c.up)))return null;
     const trial=Object.create(Spider.prototype);
     trial.state=structuredClone(state);
-    trial.save=()=>{}; // No undo snapshots or recording during simulation.
+    // Solving may undo, so the trial keeps a working history (no recording).
+    trial.history=[];trial.future=[];trial.log=[];
+    trial.save=Spider.prototype.save;
     const line=[];
     for(const action of this.play(trial)){
       if(action){
-        trial.move(action.src,action.dst,action.count);
+        if(action.undo)trial.undo();
+        else trial.move(action.src,action.dst,action.count);
         line.push(action);
       }
       yield;
@@ -116,17 +119,31 @@ class SpiderSolver {
   }
 
   // The caller applies each action through the normal game API before resuming.
+  // Undo is allowed while solving: each planned segment is a checkpoint, and a
+  // dead end undoes the last segment so the planner retries from there. Dead-end
+  // positions stay in visited, so a retry takes a different continuation.
   *play(game){
     const visited=new Set();
+    const stack=[];
+    let steps=0;
     while(!game.state.end){
+      if(++steps>1200)return;
       const path=yield* this.plan(game.state,visited);
-      if(!path.length)return;
+      if(!path.length){
+        if(!stack.length)return;
+        const prev=stack.pop();
+        for(let i=prev.length;i-->0;)yield {undo:true};
+        continue;
+      }
       const completed=game.state.sets.length;
+      const executed=[];
       for(const action of path){
         yield action;
+        executed.push(action);
         // A fill can expose a buried suit and change the remaining holes.
         if(game.state.sets.length!==completed)break;
       }
+      stack.push(executed);
     }
   }
 }

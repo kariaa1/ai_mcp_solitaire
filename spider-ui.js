@@ -469,7 +469,8 @@ function checkFinish(){
       if(done){
         if(!line)return;
         finishOffered=true;
-        $("finishInfo").textContent="You can win in "+line.length+(line.length===1?" move.":" moves.")+
+        const steps=line.filter(a=>!a.undo);
+        $("finishInfo").textContent="You can win in "+steps.length+(steps.length===1?" move.":" moves.")+
           " Finish now or cancel to keep playing yourself.";
         $("autoFinish").onclick=()=>{
           panel.close();
@@ -514,10 +515,10 @@ function runSolver(steps){
     }
     if(!move){solverTimer=setTimeout(next,0);return}
     const before=game.state.sets.length;
-    const result=move.deal?perform("deal"):perform("move",move.src,move.dst,move.count);
+    const result=move.deal?perform("deal"):move.undo?perform("undo"):perform("move",move.src,move.dst,move.count);
     if(result.won)return;
     const flying=move.deal||result.completed>before;
-    solverTimer=setTimeout(next,config.animate?(flying?1150:260):55);
+    solverTimer=setTimeout(next,config.animate&&!move.undo?(flying?1150:260):55);
   }
   next();
 }
