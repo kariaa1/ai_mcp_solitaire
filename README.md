@@ -2,6 +2,8 @@
 
 Open [spider.html](spider.html) in a browser to play offline. No installation or server is needed.
 
+The ten-second beach intro plays when you open the game. Choose **Skip intro** or press **Esc** to play immediately. Turning off Animations in Settings or enabling reduced motion on your device skips it automatically.
+
 ## Features
 
 - One, two, or four suits with random, daily, or numbered deals

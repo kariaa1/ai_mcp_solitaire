@@ -747,10 +747,97 @@ $("hint").onclick=()=>{
   message(hint.deal?"Deal another row":"Column "+(hint.src+1)+" → "+(hint.dst+1));
 };
 document.onkeydown=e=>{
+  if(!$("skipIntro").hidden){
+    if(e.key==="Escape")$("skipIntro").click();
+    return;
+  }
   if(panel.open||e.altKey||e.ctrlKey||e.metaKey||e.repeat)return;
   const action={d:"deal",n:"mode",u:"undo",r:"redo",h:"hint",s:"solve"}[e.key.toLowerCase()];
   if(action)$(action).click();
   if(e.key==="Escape"){exitGuide();cancel()}
 };
 apply();
-setInterval(tick,500);
+function playIntro(){
+  const video=$("arrival"),skip=$("skipIntro"),table=$("table");
+  const header=document.querySelector("header"),main=document.querySelector("main");
+  const duration=10,settle=9.45;
+  const animations=[];
+  let frame;
+  function playGame(){
+    if(skip.hidden)return;
+    cancelAnimationFrame(frame);
+    for(const animation of animations)animation.cancel();
+    video.pause();
+    skip.hidden=video.hidden=true;
+    header.inert=table.inert=false;
+    document.body.classList.remove("arriving");
+    game.start=Date.now();
+    game.log[0].ts=game.start/1000;
+    saveRecord();
+    tick();
+    setInterval(tick,500);
+  }
+  skip.hidden=video.hidden=false;
+  header.inert=table.inert=true;
+  document.body.classList.add("arriving");
+  skip.onclick=video.onerror=video.onended=playGame;
+
+  // Match the film's lens and table dimensions until the live deal takes over.
+  // The last keyframe uses the normal responsive CSS transform.
+  function compose(){
+    const height=Math.max(innerHeight,innerWidth*9/16);
+    const center=table.offsetTop+table.offsetHeight/2;
+    const keys=[];
+    function smooth(x){
+      x=Math.max(0,Math.min(1,x));
+      return x*x*(3-2*x);
+    }
+    for(let i=0;i<=30;i++){
+      const time=6.5+1.25*i/30,q=time/settle;
+      const z=.85+22.15*(1-q)**1.67;
+      const y=1.18+2.82*smooth((q-.65)/.35);
+      const lens=height*(.88+1.82*smooth((q-.69)/.31));
+      const scale=lens/Math.hypot(y,z);
+      const dy=innerHeight/2-center+height*(-.02+.048*smooth((q-.75)/.25));
+      keys.push({offset:time/duration,transform:`translateY(${dy}px) perspective(${lens}px)
+        rotateX(${Math.atan2(z,y)}rad) scale(${2.6*scale/table.offsetWidth},${1.29*scale/table.offsetHeight})`});
+    }
+    keys.at(-1).easing="ease-out";
+    const view="translateY(0px) "+getComputedStyle(table).getPropertyValue("--view");
+    keys.push({offset:(innerWidth<innerHeight?8.75:settle)/duration,transform:view},{offset:1,transform:view});
+    return keys;
+  }
+  function track(element,keys){
+    const animation=element.animate(keys,{duration:duration*1000,fill:"both"});
+    animation.pause();
+    animations.push(animation);
+  }
+  function fade(element,start,end,from=0){
+    track(element,[{offset:0,opacity:from},{offset:start/duration,opacity:from},
+      {offset:end/duration,opacity:1-from},{offset:1,opacity:1-from}]);
+  }
+  function layout(){
+    for(const animation of animations)animation.cancel();
+    animations.length=0;
+    track(table,compose());
+    fade(table,6.5,7.19);
+    fade(main,innerWidth<innerHeight?8.58:7.63,9.31);
+    fade(video,7.56,8.56,1);
+    fade(header,8.31,9.44);
+    fade(skip,8,8.75,1);
+  }
+  let width=0,height=0;
+  function sync(){
+    if(width!==innerWidth||height!==innerHeight){
+      width=innerWidth;height=innerHeight;
+      layout();
+    }
+    for(const animation of animations)animation.currentTime=video.currentTime*1000;
+    frame=requestAnimationFrame(sync);
+  }
+  sync();
+  video.src="beach.mp4";
+  video.play().catch(playGame);
+}
+if(config.animate&&!matchMedia("(prefers-reduced-motion: reduce)").matches)playIntro();
+else setInterval(tick,500);
