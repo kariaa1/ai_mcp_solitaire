@@ -17,7 +17,8 @@ const icons={
 const icon=name=>`<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${icons[name]}"/></svg>`;
 document.querySelectorAll("[data-icon]").forEach(el=>el.insertAdjacentHTML("afterbegin",icon(el.dataset.icon)));
 const panel=$("panel"),board=$("board");
-let config={lighting:true,felt:"green",back:"celestial",large:false,animate:!matchMedia("(prefers-reduced-motion: reduce)").matches,targets:true,auto:false,sound:false,solvable:false,record:false};
+const reducedMotion=matchMedia("(prefers-reduced-motion: reduce)");
+let config={lighting:true,felt:"green",back:"celestial",large:false,animate:!reducedMotion.matches,targets:true,auto:false,sound:false,solvable:false,record:false};
 try{Object.assign(config,JSON.parse(localStorage.spiderPrefs||"{}"))}catch{}
 let game=new Spider(),drag,selection,lastTap,hint,hintIndex=0,toastTimer,audio;
 function message(s){
@@ -203,7 +204,7 @@ function clearCelebration(){
 }
 panel.addEventListener("close",()=>{if(!panel.open)clearCelebration()});
 function celebrate(){
-  if(!config.animate||matchMedia("(prefers-reduced-motion: reduce)").matches)return;
+  if(!config.animate||reducedMotion.matches)return;
   const layer=document.createElement("div");
   layer.id="celebration";
   layer.setAttribute("aria-hidden","true");
@@ -650,9 +651,31 @@ board.onpointerup=e=>{if(!blurred&&drag?.id===e.pointerId)release()};
 board.onpointercancel=cancel;
 document.oncontextmenu=e=>{e.preventDefault();cancel()};
 window.onresize=()=>{cancel();clearFlights();render()};
+// The video drives the light for the first ten seconds. Continue its clock
+// on the live board, preserving the leaf position across pauses.
+let inIntro=config.animate&&!reducedMotion.matches;
+let breezeTime=10,breezeTimer;
+function syncBreeze(){
+  const moving=!inIntro&&config.lighting&&config.animate&&!reducedMotion.matches&&!document.hidden;
+  if(!moving){
+    clearInterval(breezeTimer);
+    breezeTimer=undefined;
+  }else if(breezeTimer===undefined){
+    let last=performance.now();
+    breezeTimer=setInterval(()=>{
+      const now=performance.now();
+      breezeTime+=(now-last)/1000;
+      last=now;
+      drawSunlight(breezeTime,1);
+    },40);
+  }
+}
+document.addEventListener("visibilitychange",syncBreeze);
+reducedMotion.addEventListener("change",syncBreeze);
 function apply(){
   if(config.lighting&&!document.body.style.getPropertyValue("--card-light"))bakeLighting();
   document.body.dataset.light=config.lighting;
+  syncBreeze();
   document.body.dataset.felt=config.felt;
   document.body.dataset.back=config.back;
   $("sound").innerHTML=icon(config.sound?"sound":"mute");
@@ -758,8 +781,55 @@ document.onkeydown=e=>{
 };
 apply();
 function playIntro(){
-  const video=$("arrival"),skip=$("skipIntro"),table=$("table");
+  const film=$("film"),video=$("arrival"),skip=$("skipIntro"),table=$("table");
   const header=document.querySelector("header"),main=document.querySelector("main");
+  // Camera tracks measured on beach.mp4 (30 fps, coordinates at 960 x 540).
+  // Frame, top left x/y, top width/rise, left edge dx/dy, bottom width.
+  const feltTrack=[
+    [0,545,273,46,-1,4,8,48],[10,545,274,50,0,4,9,50],
+    [20,543,276,54,0,3,8,57],[30,541,278,58,-1,4,8,60],
+    [40,537,280,62,-1,4,8,64],[50,529,281,64,-1,4,9,68],
+    [60,515,283,68,-1,4,9,72],[70,499,285,72,-2,5,10,75],
+    [80,481,288,78,-3,4,10,84],[90,463,292,84,-4,5,10,91],
+    [100,444,296,93,-4,5,10,96],[110,421,299,101,-5,5,10,109],
+    [120,397,300,113,-5,5,10,121],[130,379,298,130,-5,3,11,137],
+    [140,369,293,139,-5,1,12,153],[150,367,285,155,-4,-4,14,174],
+    [160,369,275,173,-3,-9,16,197],[170,372,264,191,-3,-14,20,227],
+    [180,370,252,215,-1,-22,27,262],[185,367,248,226,0,-27,30,280],
+    [190,360,245,240,0,-30,34,300],[195,352,242,256,0,-33,40,322],
+    [200,344,237,272,0,-40,51,352],[205,332,231,296,0,-48,65,392],
+    [210,313,223,334,0,-54,86,442],[215,287,212,386,0,-59,111,504],
+    [220,260,199,440,0,-64,144,568],[225,230,183,500,0,-65,181,630],
+    [230,203,166,554,0,-68,221,690],[235,174,150,612,0,-64,258,740],
+    [240,152,135,656,0,-63,292,782],[245,129,122,702,0,-57,322,816],
+    [250,110,111,740,0,-50,347,840],[257,89,100,782,0,-43,373,868]
+  ];
+  const scenery=$("scenery"),cloth=$("introFelt");
+  let videoFrame,lastFrame;
+  function paintScene(n){
+    if(n===lastFrame)return;
+    lastFrame=n;
+    if(config.lighting){
+      const time=n/30;
+      const {y,z}=camera(Math.min(1,time/settle));
+      // Normalize the viewing cosine to the final camera position.
+      const end=camera(1);
+      drawSunlight(time,y/Math.hypot(y,z)*Math.hypot(end.y,end.z)/end.y,1);
+    }
+    const i=feltTrack.findIndex(key=>key[0]>n);
+    scenery.hidden=i<1;
+    if(scenery.hidden)return;
+    const a=feltTrack[i-1],b=feltTrack[i],t=(n-a[0])/(b[0]-a[0]);
+    const [,x,y,w,rise,dx,dy,bottom]=a.map((v,j)=>v+(b[j]-v)*t);
+    // Perspective divide widens the near edge to match the filmed table.
+    const k=w/bottom,W=cloth.offsetWidth,H=cloth.offsetHeight;
+    cloth.style.transform=`matrix3d(${w/W},${rise/W},0,0,
+      ${((x+dx)*k-x)/H},${((y+dy)*k-y)/H},0,${(k-1)/H},0,0,1,0,${x},${y},0,1)`;
+  }
+  function onVideoFrame(now,metadata){
+    paintScene(Math.round(metadata.mediaTime*30));
+    videoFrame=video.requestVideoFrameCallback(onVideoFrame);
+  }
   const duration=10,settle=9.45;
   const animations=[];
   let frame;
@@ -768,7 +838,11 @@ function playIntro(){
     cancelAnimationFrame(frame);
     for(const animation of animations)animation.cancel();
     video.pause();
-    skip.hidden=video.hidden=true;
+    if(videoFrame!==undefined)video.cancelVideoFrameCallback(videoFrame);
+    film.hidden=skip.hidden=true;
+    inIntro=false;
+    if(config.lighting)drawSunlight(breezeTime,1);
+    syncBreeze();
     header.inert=table.inert=false;
     document.body.classList.remove("arriving");
     game.start=Date.now();
@@ -777,10 +851,18 @@ function playIntro(){
     tick();
     setInterval(tick,500);
   }
-  skip.hidden=video.hidden=false;
+  skip.hidden=film.hidden=false;
   header.inert=table.inert=true;
   document.body.classList.add("arriving");
   skip.onclick=video.onerror=video.onended=playGame;
+
+  function smooth(x){
+    x=Math.max(0,Math.min(1,x));
+    return x*x*(3-2*x);
+  }
+  function camera(q){
+    return {y:1.18+2.82*smooth((q-.65)/.35),z:.85+22.15*(1-q)**1.67};
+  }
 
   // Match the film's lens and table dimensions until the live deal takes over.
   // The last keyframe uses the normal responsive CSS transform.
@@ -788,14 +870,9 @@ function playIntro(){
     const height=Math.max(innerHeight,innerWidth*9/16);
     const center=table.offsetTop+table.offsetHeight/2;
     const keys=[];
-    function smooth(x){
-      x=Math.max(0,Math.min(1,x));
-      return x*x*(3-2*x);
-    }
     for(let i=0;i<=30;i++){
       const time=6.5+1.25*i/30,q=time/settle;
-      const z=.85+22.15*(1-q)**1.67;
-      const y=1.18+2.82*smooth((q-.65)/.35);
+      const {y,z}=camera(q);
       const lens=height*(.88+1.82*smooth((q-.69)/.31));
       const scale=lens/Math.hypot(y,z);
       const dy=innerHeight/2-center+height*(-.02+.048*smooth((q-.75)/.25));
@@ -819,10 +896,11 @@ function playIntro(){
   function layout(){
     for(const animation of animations)animation.cancel();
     animations.length=0;
+    scenery.style.transform=`translate(-50%,-50%) scale(${Math.max(innerWidth/960,innerHeight/540)})`;
     track(table,compose());
     fade(table,6.5,7.19);
     fade(main,innerWidth<innerHeight?8.58:7.63,9.31);
-    fade(video,7.56,8.56,1);
+    fade(film,7.56,8.56,1);
     fade(header,8.31,9.44);
     fade(skip,8,8.75,1);
   }
@@ -832,12 +910,14 @@ function playIntro(){
       width=innerWidth;height=innerHeight;
       layout();
     }
+    if(!video.requestVideoFrameCallback&&video.readyState>=2)paintScene(Math.floor(video.currentTime*30));
     for(const animation of animations)animation.currentTime=video.currentTime*1000;
     frame=requestAnimationFrame(sync);
   }
   sync();
   video.src="beach.mp4";
+  if(video.requestVideoFrameCallback)videoFrame=video.requestVideoFrameCallback(onVideoFrame);
   video.play().catch(playGame);
 }
-if(config.animate&&!matchMedia("(prefers-reduced-motion: reduce)").matches)playIntro();
+if(inIntro)playIntro();
 else setInterval(tick,500);

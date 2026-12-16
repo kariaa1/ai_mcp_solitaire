@@ -10,7 +10,7 @@
 body[data-felt=blue]{--light:#295774;--dark:#102739;--ink:#0a1a28}
 body[data-felt=wine]{--light:#893e53;--dark:#461c2a;--ink:#2d131c}
 body[data-back=red]{--card:#8b223a}body[data-back=black]{--card:#262733}
-body{margin:0;color:#fffdf2;background:radial-gradient(ellipse,#553821,#170e09 80%);height:100dvh;display:flex;flex-direction:column;font:16px Arial,sans-serif;user-select:none;overflow:hidden}
+body{--cloth:radial-gradient(ellipse at 50% 32%,var(--light),var(--dark) 94%);margin:0;color:#fffdf2;background:radial-gradient(ellipse,#553821,#170e09 80%);height:100dvh;display:flex;flex-direction:column;font:16px Arial,sans-serif;user-select:none;overflow:hidden}
 .inset:before{content:"";position:absolute;inset:0;background:url("data:image/svg+xml,%3Csvg viewBox='0 0 160 160' width='160' height='160' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence baseFrequency='.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Cpath fill='%23fff' filter='url(%23n)' d='M0 0h160v160H0z'/%3E%3C/svg%3E");opacity:.13;pointer-events:none}
 header,footer,.stats,nav,button,#sets,label{display:flex;align-items:center}
 header{height:clamp(60px,9vh,94px);padding:0 3.2vw;background:var(--ink);border-bottom:1px solid #efd39255;box-shadow:0 3px 14px #00211740;gap:10px;position:relative}
@@ -173,10 +173,8 @@ body:has(#celebration) dialog::backdrop{background:#02130f38;backdrop-filter:non
 #searchStats div,#verifyStats div{display:flex;justify-content:space-between;align-items:baseline;gap:12px;font-size:14px}
 #searchStats div+div,#verifyStats div+div{margin-top:6px}
 #searchStats b,#verifyStats b{font-size:17px;font-variant-numeric:tabular-nums;color:var(--accent)}
-body[data-light=true] .inset{
-  background-image:var(--felt-light,none),radial-gradient(ellipse at 50% 32%,var(--light),var(--dark) 94%);
-  background-size:100% 100%;
-}
+.sunlight{position:absolute;inset:0;width:100%;height:100%;border-radius:inherit;pointer-events:none;z-index:1}
+body:not([data-light=true]) .sunlight{display:none}
 [data-light=true] :is(.card,.back,.slot:has(.face,.simple))::before{
   content:"";position:absolute;inset:0;pointer-events:none;z-index:1;border-radius:inherit;
   background:var(--card-light,none) calc(var(--glint,50%) + 29% * var(--roll,0))
@@ -193,7 +191,7 @@ body[data-light=true] .inset{
     calc(9cqw * var(--rise)) calc(3cqw + 18cqw * var(--rise))
     calc(5cqw + 10cqw * var(--rise)) #00120f70;
 }
-[data-light=true] #board{filter:drop-shadow(3px 6px 5px #0004)}
+[data-light=true] #board{filter:drop-shadow(6px 4px 5px #0004)}
 
 
 #table{
@@ -211,7 +209,7 @@ body[data-light=true] .inset{
 }
 .inset{
   flex:1;min-width:0;position:relative;display:flex;flex-direction:column;border-radius:var(--rail);
-  background:radial-gradient(ellipse at 50% 32%,var(--light),var(--dark) 94%);
+  background:var(--cloth);
   box-shadow:inset 0 0 16vmin #0005;
 }
 .inset:before{border-radius:inherit;opacity:.21}
@@ -258,14 +256,22 @@ body[data-light=true] .inset{
   main{width:calc(100% - 10px)}
   nav button{padding-inline:1.55vw}
 }
-#arrival{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;background:#072d27}
+#film{position:fixed;inset:0;overflow:hidden}
+#arrival{display:block;width:100%;height:100%;object-fit:cover;background:#072d27}
+/* Same centered cover crop as the film, in half-resolution film coordinates. */
+#scenery{position:absolute;left:50%;top:50%;width:960px;height:540px;pointer-events:none}
+#scenery>div{position:absolute;transform-origin:0 0;width:480px;height:240px}
+#introFelt{background:var(--cloth);border-radius:3% / 6%;box-shadow:inset 0 0 60px #0007}
 #skipIntro{position:fixed;bottom:3vmin;right:3vmin;z-index:3;border:1px solid #fff6;
   background:#072d27cc;color:#fffdf2;border-radius:24px;padding:10px 18px;font-size:14px}
 body.arriving :is(header,#table){z-index:1;opacity:0}
 </style>
 </head>
 <body>
-<video id="arrival" muted playsinline hidden aria-label="Seabirds take off from a tropical beach as the camera descends into a bamboo hut and settles over a Spider Solitaire table."></video>
+<div id="film" hidden>
+<video id="arrival" muted playsinline aria-label="Seabirds take off from a tropical beach as the camera descends into a bamboo hut and settles over a Spider Solitaire table."></video>
+<div id="scenery" hidden aria-hidden="true"><div id="introFelt"><canvas class="sunlight" width="480" height="270" aria-hidden="true"></canvas></div></div>
+</div>
 <button id="skipIntro" hidden>Skip intro</button>
 <header>
 <img src="cards/spider-mark.svg" alt=""><h1>Spider Solitaire</h1>
@@ -305,6 +311,7 @@ body.arriving :is(header,#table){z-index:1;opacity:0}
 <button id="restart" data-icon="restart" title="Restart this deal"></button>
 </footer>
 </main>
+<canvas class="sunlight" width="480" height="270" aria-hidden="true"></canvas>
 </div>
 <div id="credit">
   <span class="engraving"><span class="byline">BUILT WITH</span> ChatGPT 6.3</span>
